@@ -8,7 +8,7 @@ Pick a sub-skill from the [index](pstack-index.md) first. The flow follows [pote
 
 `cc-all-in-one`'s `AGENTS.md` points at the skills installed on this machine. It covers the agent roles, reverse-merging `dev`, the manual QA note, formatting before a commit, real Console acceptance, and the login handoff. How to carry them out is later on this page and in the [Mini flow](../SKILL.md).
 
-Parallel agents use the `pstack-*.toml` files in `~/.codex/agents/`. When those files are missing, configure them as [Codex agents](../skills/cc-setup/SKILL.md#codex-agents) describes. After you change machines, confirm that the skill paths in `~/.codex/config.toml` still point at this install.
+Parallel agents use the `pstack-*.toml` files in `~/.codex/agents/`. When those files are missing, configure them as [Codex agents](../../codex-setup/SKILL.md#codex-agents) describes. After you change machines, confirm that the skill paths in `~/.codex/config.toml` still point at this install.
 
 When an original flow asks you to understand an entry, find a root cause, or judge the impact, start from evidence. Collect a reproduction, a normal control, and the related code. For a protocol, a type conversion, or a cross-layer change, find the closest implementation in the repository. Check its input, its output, and its responsibility. When the call shape can stay, keep the existing entry and put the behavior difference in the layer that owns that meaning. CloudCanal tests run through the Mini test entry.
 
@@ -94,7 +94,7 @@ The check skips a declaration that has no method body. It also skips a method of
 
 ## Map original tools to Codex
 
-When the original names a Cursor `Task` or a model, dispatch it as [Codex agents](../skills/cc-setup/SKILL.md#codex-agents) says. Dispatch in parallel the work you can accept on its own, such as a code review, data preparation, and log analysis. After a seat is free, dispatch the task you already prepared.
+When the original names a Cursor `Task` or a model, dispatch it as [Codex agents](../../codex-setup/SKILL.md#codex-agents) says. Dispatch in parallel the work you can accept on its own, such as a code review, data preparation, and log analysis. After a seat is free, dispatch the task you already prepared.
 
 When you need an independent review and no separate reviewer is available, write in the acceptance record which checks actually ran. When the original waits on the current task with `/loop`, keep checking in this Codex session. Stop when a completion condition appears, or when you hit a concrete blocker.
 

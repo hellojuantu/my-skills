@@ -1,6 +1,6 @@
 ---
 name: cc-setup
-description: After a fork, fill in your own Mini, install Tailscale, link the skills into Codex, and configure Codex subagents from this machine's TOML. Use for a first install, a new machine, or when ssh cannot reach Mini.
+description: After a fork, fill in your own Mini, install Tailscale, and link the CloudCanal skills into Codex. Use for a first CloudCanal install, a new machine, or when ssh cannot reach Mini.
 ---
 
 # CloudCanal development environment
@@ -56,20 +56,9 @@ Cursor uses the same `juantu-mode`. Link this machine's user skill directory to 
 
 Start a new chat and confirm that all five skills are present. What the workspace requires is in [Workspace rules](../../references/coding-workflow.md#workspace-rules).
 
-## Codex agents
+## Development environment notes
 
-Cursor's `/setup-pstack` writes `~/.cursor/rules/pstack-models.mdc`. Codex does not read that file when it dispatches a subagent. It reads the TOML in `~/.codex/agents/`. The `codex-agents/` directory here is a usable copy. When this machine does not have those files yet, copy its five TOML files into `~/.codex/agents/`.
-
-| pstack role | Codex agent | Model | Effort |
-| --- | --- | --- | --- |
-| `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb` | `pstack_builder` | `gpt-6.2-astra` | `high` |
-| `judgment and prose` | `pstack_judgment` | `gpt-6.2-sol` | `high` |
-| `swarm workers` | `pstack_worker` | `gpt-6.2-sol` | `medium` |
-| `arena runners` | `pstack_builder`, `pstack_worker`, `pstack_judgment` | see each agent | see each agent |
-| `arena cross-judge pool` | When there is no model from a second vendor, the main agent gathers the candidate evidence and states the review scope. |  |  |
-| `interrogate reviewers` | `pstack_code_review`, `pstack_worker`, `pstack_regression_review` | `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra` | all `medium` |
-
-When Codex can delegate by name, use the agent names in the table. When you can fill in only a model and an effort, read `model` and `model_reasoning_effort` from the matching TOML. The first line points at `worker.md`, as Poteto requires. When the full session history is needed, inherit the main session's model and effort.
+Install the repository-independent subagent models with [codex-setup](../../../codex-setup/SKILL.md).
 
 One person runs release and restart on the same Mini slot, one after another. See [mini-release](../../references/mini-release.md). Different slots can run in parallel.
 
