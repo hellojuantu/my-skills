@@ -21,6 +21,8 @@ python3 scripts/run_mini_test.py --workdir '<Mini directory>' -- <command> <argu
 
 The work directory and the command both run on Mini. The receipt names the host and the exit code. A component test can also run `docker exec` on Mini through this entry.
 
+For a CloudCanal release QA note, use the [Yuque QA workflow](references/coding-workflow.md#update-the-manual-qa-document).
+
 ## Work through one change
 
 Run the change in this order.

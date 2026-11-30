@@ -46,17 +46,19 @@ When an argument to a method or a constructor needs parsing, conversion, or a co
 
 ## Update the manual QA document
 
-When you create a QA note, copy the [CloudCanal internal QA template](qa-template.md). Fill the version, the branch, and the developer into the title. Under Developer self-test, add a `###` heading for each part of this round's scope. After you settle those headings, keep a baseline copy to compare against.
+Copy the [Yuque QA template](../assets/qa-template.md) for a CloudCanal QA note; keep its Chinese headings, field order, and nested lists. When the user supplies a reference, follow its structure and the user's current corrections, and edit the existing document when one is provided.
 
-When the user gives you a draft or a template, keep a backup copy first. Edit the file they gave you. Keep its headings, its sections, its order, and its list format. Add cases and acceptance conditions inside the sections that are already there. Compare lists, tables, and links with the original.
+Use `[version]branch[developer]` as the title when a release version is supplied and `branch[developer]` otherwise. Keep the version in the title. Fill in each repository's actual branch under 环境 and record unconfirmed customer, release time, or prerequisite branch as pending.
 
-Fill Background in the template order: developer, environment, agreed release time, and who the feature is for. Under Environment, write the real branch of each repository. Follow the template for repository order and for items that share one line. Check the original for the order and the list depth of developer, environment, agreed release time, and who the feature is for.
+Write plain scope descriptions under 需求 without done markers. Repeat those items in the same order as the top-level bullets under 测试, and nest actual results, job configuration, Console links, job IDs, and pending acceptance below the matching item. Write parameter values as plain text, for example useTypedField=true.
 
-Put the Console entry and the job data in the matching Developer self-test case. In Requirement and in Fix, start a new capability line with the word Support. One such line is "Support a JDBC connection time zone on a TiDB source and a TiDB target."
+Before delivering Markdown in the default Yuque format, check the report itself. Pass `--version` with the requested release version when known.
 
-Write the conclusion first under Developer self-test. For the feature in this QA note, write the result, the job config, the job ID, and the items still to test. Write a parameter name and its value as ordinary text, for example useTypedField=true. Match each item to this round's Requirement or Fix. Do not put a parameter name or a parameter value in inline backticks.
+```sh
+python3 ~/.codex/skills/cloudcanal-dev-test/scripts/check_qa_report.py /path/to/report.md --version 6.7.0.1
+```
 
-Leave a reverted change in the development record. Leave build, deploy, and rollback notes in that same record. Deliver Markdown that Yuque can import directly.
+Keep reverted changes and build, deployment, and rollback notes in the development record.
 
 ## Format the Java files before you commit
 
