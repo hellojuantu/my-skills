@@ -9,4 +9,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m unittest juantu-mode.tests.test_skill_pages
+      - run: python3 -m unittest juantu-mode.tests.test_skill_pages cloudcanal-dev-test.tests.test_qa_report

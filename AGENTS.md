@@ -14,4 +14,5 @@
 | Do not create a backup unless the user explicitly asks. | `python3 -m unittest cloudcanal-dev-test.tests.test_backup` checks only paths and permissions. |
 | Tests use the Console API by default. Open a browser only when the user asks to see the page. | `check_console_jobs.py api-job` accepts evidence with no screenshot. |
 | A skill rewrite keeps each description on one line, and every markdown link lands on a heading or a file that is there. | `python3 -m unittest juantu-mode.tests.test_skill_pages` |
+| A CloudCanal QA report in the default Yuque format follows the template, keeps the release version in the title, and leaves done markers out of 需求. | `python3 cloudcanal-dev-test/scripts/check_qa_report.py <report.md> --version <version>` checks the delivered report. Omit the version argument when no release version was supplied. |
 | Do not add a check that only searches skill text for required sentences. | There is no automatic check. `check_bug_explain.py` and `check_qa_template.py` were deleted because each one failed a correct edit. |
