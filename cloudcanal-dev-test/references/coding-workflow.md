@@ -48,7 +48,7 @@ When an argument to a method or a constructor needs parsing, conversion, or a co
 
 Copy the [Yuque QA template](../assets/qa-template.md) for a CloudCanal QA note; keep its Chinese headings, field order, and nested lists. When the user supplies a reference, follow its structure and the user's current corrections, and edit the existing document when one is provided.
 
-Use `[version]branch[developer]` as the title when a release version is supplied and `branch[developer]` otherwise. Keep the version in the title. Fill in each repository's actual branch under 环境 and record unconfirmed customer, release time, or prerequisite branch as pending.
+Use `[version]branch[developer]` as the title when a release version is supplied and `branch[developer]` otherwise. Use the task branch of the changed repository. Keep the version in the title. Fill in each repository's actual branch under 环境 and record unconfirmed customer, release time, or prerequisite branch as pending.
 
 Write plain scope descriptions under 需求 without done markers. Repeat those items in the same order as the top-level bullets under 测试, and nest actual results, job configuration, Console links, job IDs, and pending acceptance below the matching item. Write parameter values as plain text, for example useTypedField=true.
 
