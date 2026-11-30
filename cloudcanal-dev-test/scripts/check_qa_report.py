@@ -8,12 +8,17 @@ from pathlib import Path
 
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "qa-template.md"
-HEADING = re.compile(r"^(#{1,6})[ \t]+(.+)$", re.MULTILINE)
-BULLET = re.compile(r"^[-*+][ \t]+(.+)$", re.MULTILINE)
-NESTED_BULLET = re.compile(r"^[ \t]+[-*+][ \t]+(.+)$", re.MULTILINE)
+HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$", re.MULTILINE)
+BULLET = re.compile(r"^ ?[-*+][ \t]+(\S.*)$", re.MULTILINE)
+NESTED_BULLET = re.compile(r"^([ \t]+)[-*+][ \t]+(\S.*)$", re.MULTILINE)
 TITLE = re.compile(r"(?:\[([^\[\]\s]+)\])?([^\[\]\s]+)\[([^\[\]]+)\]")
 FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
-DONE = re.compile(r"【[^】]*\bdone\b[^】]*】|\[[^\]]*\bdone\b[^\]]*\]", re.IGNORECASE)
+VERSION_FIELD = re.compile(r"^[ \t]*[-*+][ \t]+发布版本(?:[ \t]*[:：].*)?[ \t]*$", re.MULTILINE)
+DONE_WORD = r"(?<![a-z0-9_])done(?![a-z0-9_])"
+DONE = re.compile(
+    rf"【[^】\n]*{DONE_WORD}[^】\n]*】|\[[^\]\n]*{DONE_WORD}[^\]\n]*\]|[ \t]done[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
 TEST_STATUS = re.compile(r"\s*【[^】]+】\s*$")
 
 
@@ -43,11 +48,23 @@ def field(item):
     return label.strip(), value[0].strip() if value else ""
 
 
+def child_bullets(parent, body):
+    prefix = parent[0][:parent.start(1) - parent.start()]
+    minimum_indent = len(prefix.expandtabs(4))
+    items_by_indent = {}
+    for indent, item in NESTED_BULLET.findall(body):
+        depth = len(indent.expandtabs(4))
+        if minimum_indent <= depth < minimum_indent + 4:
+            items_by_indent.setdefault(depth, []).append(item)
+
+    return items_by_indent[min(items_by_indent)] if items_by_indent else []
+
+
 def background_fields(text):
     items = blocks(text, BULLET)
     fields = [field(match[1]) for match, _ in items]
-    environment = next((body for match, body in items if field(match[1])[0] == "环境"), "")
-    branches = [field(line) for line in NESTED_BULLET.findall(environment)]
+    environment = next(((match, body) for match, body in items if field(match[1])[0] == "环境"), None)
+    branches = [field(item) for item in child_bullets(*environment)] if environment else []
     return fields, branches
 
 
@@ -65,28 +82,36 @@ def problems(report, template, version):
         example = f"[{version}]分支名[开发人]" if version else "[版本号]分支名[开发人] or 分支名[开发人]"
         errors.append(f"Use {example} as the title; put any release version there.")
 
-    fields, branches = background_fields(sections[1][1])
+    background = sections[1][1]
+    fields, branches = background_fields(background)
     expected_fields, expected_branches = background_fields(expected[0][1])
+    if VERSION_FIELD.search(background):
+        errors.append("Remove the background field and move 发布版本 to the title.")
     if [key for key, _ in fields] != [key for key, _ in expected_fields]:
         errors.append("Use the 背景 fields and their order in the template.")
     if [key for key, _ in branches] != [key for key, _ in expected_branches]:
-        errors.append("List the repository branches under 环境 in template order; move 发布版本 to the title.")
+        errors.append("List the repository branches under 环境 in template order.")
     elif not all(value for _, value in branches):
         errors.append("Fill in the actual branch for each repository under 环境.")
-    if title and (
-        title[2] != dict(branches).get("cloudcanal 分支")
-        or title[3] != dict(fields).get("开发人")
-    ):
-        errors.append("Match the title's branch and developer to cloudcanal 分支 and 开发人 in 背景.")
+    if title:
+        if title[2] not in dict(branches).values():
+            errors.append("Use a task branch from the repository branches listed under 环境.")
+        if title[3] != dict(fields).get("开发人"):
+            errors.append("Match the title's developer to 开发人 in 背景.")
 
     requirements_section = sections[2][1]
     requirements = [item.strip() for item in BULLET.findall(requirements_section)]
-    test_items = [item.strip() for item in BULLET.findall(sections[3][1])]
+    test_blocks = blocks(sections[3][1], BULLET)
+    test_items = [match[1].strip() for match, _ in test_blocks]
     tests = [item if item in requirements else TEST_STATUS.sub("", item) for item in test_items]
     if DONE.search(requirements_section):
         errors.append("Remove done markers from 需求; record test status under 测试.")
     if not requirements or requirements != tests:
         errors.append("Repeat the 需求 bullets in the same order as the top-level 测试 bullets.")
+    for match, body in test_blocks:
+        if not child_bullets(match, body):
+            errors.append(f"Add a test result or pending case under {match[1].strip()}.")
+
     return errors
 
 

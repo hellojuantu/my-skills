@@ -60,6 +60,18 @@ class QaReportCheck(unittest.TestCase):
         result = self.check(REPORT.replace("[6.7.0.1]", "", 1))
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_accepts_task_branch_from_product_repository(self):
+        report = REPORT.replace("cloudcanal-product 分支：dev", "cloudcanal-product 分支：fix/example")
+        report = report.replace("cloudcanal 分支：fix/example", "cloudcanal 分支：dev")
+        result = self.check(report)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_accepts_render_equivalent_headings(self):
+        for heading in ("## 背景  ", "## 背景 ##"):
+            with self.subTest(heading=heading):
+                result = self.check(REPORT.replace("## 背景", heading, 1))
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_rejects_previous_english_layout(self):
         report = "# 6.7.0.1 fix/example 测试人\n\n## Background\n\n## Requirement\n\n## Fix\n\n## Developer self-test\n"
         result = self.check(report, "--version", "6.7.0.1")
@@ -75,11 +87,36 @@ class QaReportCheck(unittest.TestCase):
         self.assertIn("[6.7.0.1]分支名[开发人]", result.stderr)
         self.assertIn("move 发布版本 to the title", result.stderr)
 
-    def test_rejects_done_in_requirements(self):
-        report = REPORT.replace("- 修复同步漏读\n", "- 修复同步漏读【done】\n", 1)
+    def test_rejects_duplicate_version_under_release_time(self):
+        report = REPORT.replace("- 发布时间\n", "- 发布时间\n  - 发布版本：6.7.0.1\n", 1)
         result = self.check(report, "--version", "6.7.0.1")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("Remove done markers from 需求", result.stderr)
+        self.assertIn("move 发布版本 to the title", result.stderr)
+
+    def test_rejects_done_in_requirements(self):
+        for marker in ("【done】", " done", "【客户done】"):
+            with self.subTest(marker=marker):
+                report = REPORT.replace("- 修复同步漏读\n", f"- 修复同步漏读{marker}\n", 1)
+                report = report.replace("- 修复同步漏读【done】\n", f"- 修复同步漏读{marker}\n", 1)
+                result = self.check(report, "--version", "6.7.0.1")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Remove done markers from 需求", result.stderr)
+
+    def test_rejects_environment_branch_at_the_wrong_level(self):
+        for expected, misaligned in (
+            ("  - cloudcanal-product 分支", " - cloudcanal-product 分支"),
+            ("  - clougence-schema 分支", "    - clougence-schema 分支"),
+        ):
+            with self.subTest(misaligned=misaligned):
+                result = self.check(REPORT.replace(expected, misaligned, 1))
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("repository branches under 环境", result.stderr)
+
+    def test_rejects_test_item_with_no_result_or_pending_case(self):
+        result = self.check(REPORT.replace("  - 实库逐条对账通过。\n", "", 1))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("修复同步漏读", result.stderr)
+        self.assertIn("result or pending", result.stderr)
 
     def test_rejects_test_bullets_in_different_order(self):
         report = REPORT.replace("- 修复同步漏读\n- 支持 0 秒间隔", "- 支持 0 秒间隔\n- 修复同步漏读", 1)
