@@ -6,7 +6,15 @@ Pick a sub-skill from the [index](pstack-index.md) first. The flow follows [pote
 
 ## Workspace rules
 
-`cc-all-in-one`'s `AGENTS.md` points at the skills installed on this machine. It covers the agent roles, reverse-merging `dev`, the manual QA note, formatting before a commit, real Console acceptance, and the login handoff. How to carry them out is later on this page and in the [Mini flow](../SKILL.md).
+The [shared workspace instructions](AGENTS.md) cover agent roles, reverse-merging `dev`, the manual QA note, formatting before a commit, Console acceptance, and login handoff. They live in `my-skills` so each workspace can link to the same source.
+
+After [linking the skills](../skills/cc-setup/SKILL.md#link-the-skills), run this command in the root of `cc-all-in-one` on each machine. If an `AGENTS.md` file already exists there, compare it with the shared file and move it aside before creating the link.
+
+```sh
+ln -s "$HOME/.codex/skills/cloudcanal-dev-test/references/AGENTS.md" AGENTS.md
+```
+
+Run `git pull --ff-only` in `my-skills` to update the rules through the link.
 
 Parallel agents use the `pstack-*.toml` files in `~/.codex/agents/`. When those files are missing, configure them as [Codex agents](../../codex-setup/SKILL.md#codex-agents) describes. After you change machines, confirm that the skill paths in `~/.codex/config.toml` still point at this install.
 
