@@ -10,3 +10,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest juantu-mode.tests.test_skill_pages cloudcanal-dev-test.tests.test_qa_report
+      - run: python3 -m unittest cloudcanal-dev-test.tests.test_java_call_wrap cloudcanal-dev-test.tests.test_java_log_initials cloudcanal-dev-test.tests.test_java_format

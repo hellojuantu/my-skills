@@ -16,7 +16,7 @@
 
 改人工提测文档时，在用户的原稿上改。按 [提测文档](coding-workflow.md#update-the-manual-qa-document) 核对。
 
-提交 Java 前，检查这次涉及的整份文件。日志英文正文的首字母大写。用 `//` 拆开的调用，每个参数末尾都写 `//`，包括最后一个。`);` 单独占一行。命令在 [提交前格式化](coding-workflow.md#format-the-java-files-before-you-commit)。
+改 Java 时就按 [Java 格式与可读性](../skills/cc-java-format/SKILL.md) 排好新增和修改的代码。单独运行 IDEA 格式化或手工重排现有代码前，列出范围和改法，等用户确认。提交前只做只读检查。
 
 改到相关代码时跑对应的检查。
 

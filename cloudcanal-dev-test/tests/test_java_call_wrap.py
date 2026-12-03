@@ -24,6 +24,20 @@ GOOD_CALL = """\
                     false //
             );
 """
+REDIS_JEDIS_CALL = """\
+                    Jedis jedis = RedisDsUtil.initJedis( //
+                            node, //
+                            connConfig.getUser(), //
+                            connConfig.getPassword(), //
+                            connConfig.getConnAndSoTimeoutMs(), //
+                            connConfig.isUseTLS(), //
+                            connConfig.getCaCertFileUrl() //
+                    );
+"""
+REFLOWED_REDIS_JEDIS_CALL = """\
+                    Jedis jedis = RedisDsUtil
+                        .initJedis(node, connConfig.getUser(), connConfig.getPassword(), connConfig.getConnAndSoTimeoutMs(), connConfig.isUseTLS(), connConfig.getCaCertFileUrl());
+"""
 
 
 class JavaCallWrapTest(unittest.TestCase):
@@ -54,6 +68,29 @@ class JavaCallWrapTest(unittest.TestCase):
 
     def test_accepts_last_argument_comment_and_separate_close(self):
         result = self.check(GOOD_CALL)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_two_redis_arguments_on_one_wrapped_line(self):
+        edited = REDIS_JEDIS_CALL.replace(
+            "connConfig.isUseTLS(), //\n                            connConfig.getCaCertFileUrl() //",
+            "connConfig.isUseTLS(), connConfig.getCaCertFileUrl() //",
+        )
+        result = self.check(edited, original=REDIS_JEDIS_CALL)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("one argument per line", result.stderr)
+
+    def test_accepts_commas_inside_a_nested_call_or_string(self):
+        edited = REDIS_JEDIS_CALL.replace("connConfig.getUser()", 'normalize("a,b", connConfig.getUser())')
+        result = self.check(edited, original=REDIS_JEDIS_CALL)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_reflow_that_strips_redis_call_wrap_comments(self):
+        result = self.check(REFLOWED_REDIS_JEDIS_CALL, original=REDIS_JEDIS_CALL)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Keep the //-wrapped call", result.stderr)
+
+    def test_allows_replacing_a_wrapped_call_with_different_code(self):
+        result = self.check("                    Jedis jedis = pool.getResource();\n", original=REDIS_JEDIS_CALL)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_rejects_removed_argument_comment_in_existing_call(self):

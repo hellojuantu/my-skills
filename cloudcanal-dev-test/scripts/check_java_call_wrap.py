@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check argument comments and the closing line of changed Java // calls."""
+"""Check the formatting of changed Java //-wrapped calls."""
 
 import argparse
 from pathlib import Path
@@ -10,7 +10,7 @@ import sys
 
 JAVA_LEXEME = re.compile(
     r'//[^\n]*|/\*[\s\S]*?\*/|"""(?:\\[\s\S]|(?!""")[^\\])*"""|"(?:\\.|[^"\\\n])*"'
-    r"|'(?:\\.|[^'\\\n])*'|(?P<opening>\( //)[ \t]*$", re.MULTILINE
+    r"|'(?:\\.|[^'\\\n])*'|(?P<opening>\( //)[ \t]*$|[\w$]+|\S", re.MULTILINE
 )
 
 
@@ -22,6 +22,28 @@ def call_starts(source):
             line += source.count("\n", previous, token.start())
             previous = token.start()
             yield line
+
+
+def code_tokens(source):
+    return [
+        "(" if token.lastgroup == "opening" else token[0]
+        for token in JAVA_LEXEME.finditer(source)
+        if not token[0].startswith(("//", "/*"))
+    ]
+
+
+def has_multiple_arguments(line):
+    tokens = code_tokens(line)
+    pairs = {")": "(", "]": "[", "}": "{", ">": "<"}
+    nested = []
+    for token in tokens[:-1]:
+        if token in pairs.values():
+            nested.append(token)
+        elif nested and pairs.get(token) == nested[-1]:
+            nested.pop()
+        elif token == "," and not nested:
+            return True
+    return False
 
 
 def git(repo, *args):
@@ -63,6 +85,37 @@ def added_lines(diff):
     return added
 
 
+def removed_call_wraps(diff):
+    """Find formatting-only replacements that remove an explicit call opening."""
+    path = None
+    line = 0
+    before = []
+    after = []
+    for raw in [*diff.splitlines(), ""]:
+        if path and raw.startswith("-"):
+            before.append(raw[1:])
+            continue
+        if path and raw.startswith("+"):
+            after.append(raw[1:])
+            continue
+        if path and before and after:
+            old = "\n".join(before)
+            new = "\n".join(after)
+            if len(list(call_starts(old))) > len(list(call_starts(new))) and code_tokens(old) == code_tokens(new):
+                yield f"{path}:{line}: Keep the //-wrapped call with one argument per line."
+        line += len(after)
+        before.clear()
+        after.clear()
+        if raw.startswith("diff --git "):
+            path = None
+        elif raw.startswith("+++ b/") and raw[6:].rstrip("\t").endswith(".java"):
+            path = raw[6:].rstrip("\t")
+        elif raw.startswith("@@"):
+            line = int(raw.split(" ")[2][1:].split(",")[0])
+        elif raw.startswith(" "):
+            line += 1
+
+
 def call_violation(lines, start):
     index = start + 1
     while index < len(lines):
@@ -70,6 +123,8 @@ def call_violation(lines, start):
         if stripped == ");":
             return None
         if stripped.endswith(" //"):
+            if has_multiple_arguments(stripped):
+                return index, "Put one argument per line: " + stripped
             index += 1
             continue
         return index, (
@@ -80,7 +135,7 @@ def call_violation(lines, start):
 
 
 def violations(repo, diff, untracked):
-    found = []
+    found = list(removed_call_wraps(diff))
     touched = added_lines(diff)
     for path in untracked:
         if path.endswith(".java"):

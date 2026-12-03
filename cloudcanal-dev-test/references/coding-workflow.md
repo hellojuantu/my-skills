@@ -6,7 +6,7 @@ Pick a sub-skill from the [index](pstack-index.md) first. The flow follows [pote
 
 ## Workspace rules
 
-The [shared workspace instructions](AGENTS.md) cover agent roles, reverse-merging `dev`, the manual QA note, formatting before a commit, Console acceptance, and login handoff. They live in `my-skills` so each workspace can link to the same source.
+The [shared workspace instructions](AGENTS.md) cover agent roles, reverse-merging `dev`, the manual QA note, formatting during edits, Console acceptance, and login handoff. They live in `my-skills` so each workspace can link to the same source.
 
 After [linking the skills](../skills/cc-setup/SKILL.md#link-the-skills), run this command in the root of `cc-all-in-one` on each machine. If an `AGENTS.md` file already exists there, compare it with the shared file and move it aside before creating the link.
 
@@ -68,25 +68,13 @@ python3 ~/.codex/skills/cloudcanal-dev-test/scripts/check_qa_report.py /path/to/
 
 Keep reverted changes and build, deployment, and rollback notes in the development record.
 
-## Format the Java files before you commit
+## Review Java changes
 
-Before the commit, list every Java file this change touches. Include added files, edited files, and files whose names changed. Format each whole file with IntelliJ IDEA **Reformat Code**. In `cc-all-in-one`, use the project's `canal-format`. When that same file also has another task's edits, separate the part you will commit. After formatting, look at the diff and the staged range. Then commit. When you group files in IDEA by database or by the purpose of the change, use `pika-idea-control` to confirm which files sit in which changelist.
+Apply [CloudCanal Java formatting](../skills/cc-java-format/SKILL.md) during edits. Before committing, review the staged diff and keep each task's changes in its own staged range. When grouping files in IDEA by database or by purpose, use `pika-idea-control` to confirm which files sit in each changelist.
 
-Check the whole of every Java file in this commit. Capitalize the first letter of English log text, including a log that is already there and the text after a tag. After you stage, run this from the repository root:
+### Check Java parameters
 
-```sh
-python3 ~/.codex/skills/cloudcanal-dev-test/scripts/check_java_log_initials.py
-```
-
-Fix the file and the line the report names. Stage that fix, then run the check again.
-
-In a Java call that you split with `//`, end every argument with `//`, including the last argument. Put `);` on the next line by itself. The script checks only calls of this shape that are new in the current diff. Run this from the repository root:
-
-```sh
-python3 ~/.codex/skills/cloudcanal-dev-test/scripts/check_java_call_wrap.py
-```
-
-In a Java method or constructor that you add, or whose signature you change, every custom parameter needs a real use. After you stage, run this from the repository root on JDK 17 or newer:
+In a Java method or constructor that you add, or whose signature you change, every custom parameter needs a real use. After staging, run the check from the repository root on JDK 17 or newer.
 
 ```sh
 java ~/.codex/skills/cloudcanal-dev-test/scripts/CheckJavaParameters.java
@@ -94,9 +82,7 @@ java ~/.codex/skills/cloudcanal-dev-test/scripts/CheckJavaParameters.java
 
 Follow each call to the business operation that finally reads the value. When the whole chain has no consumer, delete that parameter from the declaration and from the callers together.
 
-The log-capitalization check and the Java parameter check read the staging area by default. To review a commit that already exists, add `--commit <commit>`. For Java edited in this round, pass file paths to the log check. It then checks each whole file in the working tree.
-
-The `//` call check reads the diff from `HEAD` to the working tree, and it reads untracked Java files. The parameter check accepts `--between <old-commit> <new-commit>`. To narrow the check, put repository-relative paths after `--`.
+The parameter check reads the staging area by default. To review an existing commit, add `--commit <commit>`. To compare two commits, use `--between <old-commit> <new-commit>`. To narrow the check, put repository-relative paths after `--`.
 
 The parameter check uses the JDK syntax tree to compare named-type member declarations in the two versions. It reports a parameter that never appears as an identifier in the method body. A comment, a string, and `this.ddl` do not count as a use of the parameter `ddl`. A plain pass-through, an assignment, or a same-named reference in a nested scope can still satisfy the check. Trace those cases by hand.
 

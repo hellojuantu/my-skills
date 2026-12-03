@@ -5,6 +5,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from check_java_call_wrap import added_lines
+
 
 JAVA_TOKEN = re.compile(
     r'//[^\r\n]*|/\*[\s\S]*?\*/|"""[\s\S]*?"""|"(?:\\.|[^"\\\r\n])*"'
@@ -13,6 +15,7 @@ JAVA_TOKEN = re.compile(
 MESSAGE_PREFIX = re.compile(r"(?:\[[^\]\r\n]*\]|\\[nrtfs]|[^A-Za-z\\])*")
 BRACKET_LABEL = re.compile(r'"(?:[ \t]*\[[^\]\r\n]+\])+[ \t]*"')
 ENGLISH_WORD = re.compile(r"[a-z][A-Za-z0-9_]*")
+EXCEPTION_PROSE = re.compile(r"[a-z][A-Za-z0-9]*[ \t]+[A-Za-z]")
 LOG_LEVELS = {"trace", "debug", "info", "warn", "error"}
 
 
@@ -51,6 +54,8 @@ def lowercase_initials(source):
     scopes = [{}]
     violations = {}
     for index, token in enumerate(tokens):
+        literal = None
+        kind = "log"
         if token == "{":
             scopes.append({})
         elif token == "}" and len(scopes) > 1:
@@ -69,15 +74,25 @@ def lowercase_initials(source):
         elif (token.lower() in {"log", "logger"} and index + 3 < len(tokens)
               and tokens[index + 1] == "." and tokens[index + 2] in LOG_LEVELS and tokens[index + 3] == "("):
             literal = log_message(tokens, index + 4, scopes, label_literals)
-            if literal is None:
+        elif (tokens[index:index + 4] == ["throw", "new", "RuntimeException", "("]
+              and index + 4 < len(tokens) and tokens[index + 4].startswith('"')):
+            literal = index + 4
+            kind = "exception"
+
+        if literal is None:
+            continue
+        message = tokens[literal]
+        quote_width = 3 if message.startswith('"""') else 1
+        body = message[quote_width:-quote_width]
+        if kind == "exception":
+            initial = len(body) - len(body.lstrip())
+            if not EXCEPTION_PROSE.match(body, initial):
                 continue
-            message = tokens[literal]
-            quote_width = 3 if message.startswith('"""') else 1
-            body = message[quote_width:-quote_width]
+        else:
             initial = MESSAGE_PREFIX.match(body).end()
-            if word := ENGLISH_WORD.match(body, initial):
-                offset = matches[literal].start() + quote_width + initial
-                violations[offset] = word[0]
+        if word := ENGLISH_WORD.match(body, initial):
+            offset = matches[literal].start() + quote_width + initial
+            violations[offset] = word[0], kind
     return sorted(violations.items())
 
 
@@ -85,10 +100,38 @@ def git(repo, *args):
     return subprocess.check_output(["git", *args], cwd=repo).decode("utf-8")
 
 
+def worktree_path(repo, path):
+    try:
+        return (repo / path).resolve().relative_to(repo).as_posix()
+    except ValueError:
+        return None
+
+
+def added_exception_lines(repo, paths, commit, working_tree):
+    if commit:
+        diff = git(repo, "diff-tree", "--root", "--no-commit-id", "--diff-merges=first-parent",
+                   "-r", "--unified=0", commit, "--", "*.java")
+        return added_lines(diff), set()
+    if not working_tree:
+        return added_lines(git(repo, "diff", "--cached", "--unified=0", "--", "*.java")), set()
+    # Outside Git, and before the first commit, all explicit file lines are new.
+    if subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=repo,
+                      capture_output=True).returncode:
+        return {}, set(paths)
+    inside = [path for path in paths.values() if path is not None]
+    outside = {file for file, path in paths.items() if path is None}
+    if not inside:
+        return {}, outside
+    diff = git(repo, "diff", "--relative", "--unified=0", "HEAD", "--", *inside)
+    untracked = set(git(repo, "ls-files", "--others", "-z", "--", *inside).split("\0"))
+    return added_lines(diff), outside | {file for file, path in paths.items() if path in untracked}
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Check the first English word in Java log messages.")
+    parser = argparse.ArgumentParser(description="Check Java log and direct RuntimeException message initials.")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--commit", help="Check the Java files changed by this commit as stored in that commit.")
+    parser.add_argument("--whole-files", action="store_true", help="Check exception messages on every line of each selected file.")
     parser.add_argument("files", nargs="*", help="Read these Java files from the working tree. Defaults to the staged Java files.")
     args = parser.parse_args()
     if args.commit and args.files:
@@ -103,15 +146,24 @@ def main():
         files = git(args.repo, "diff", "--cached", "--name-only", "--diff-filter=ACMR",
                     "-z", "--", "*.java").split("\0")
 
+    if args.whole_files:
+        paths = {}
+        additions, whole_files = {}, set(files)
+    else:
+        repo = args.repo.resolve()
+        paths = {path: worktree_path(repo, path) if args.files else path for path in files}
+        additions, whole_files = added_exception_lines(repo, paths, args.commit, bool(args.files))
     failed = False
     for path in files:
         if not path.endswith(".java"):
             continue
         source = ((args.repo / path).read_text(encoding="utf-8") if args.files
                   else git(args.repo, "show", f"{args.commit or ''}:{path}"))
-        for offset, word in lowercase_initials(source):
+        for offset, (word, kind) in lowercase_initials(source):
             line = source.count("\n", 0, offset) + 1
-            print(f"{path}:{line}: Start the log message with '{word[0].upper() + word[1:]}' instead of '{word}'.")
+            if kind == "exception" and path not in whole_files and line not in additions.get(paths[path], ()):
+                continue
+            print(f"{path}:{line}: Start the {kind} message with '{word[0].upper() + word[1:]}' instead of '{word}'.")
             failed = True
     return int(failed)
 
