@@ -6,6 +6,7 @@ import unittest
 
 
 CHECKER = Path(__file__).resolve().parents[1] / "scripts" / "check_java_log_initials.py"
+REDIS_THROW = 'throw new RuntimeException("redis cluster enable check failed, please check your redis nodes.", err);'
 
 
 class JavaLogInitialsTest(unittest.TestCase):
@@ -57,3 +58,64 @@ class JavaLogInitialsTest(unittest.TestCase):
     }
 }''')
         self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_checks_real_redis_exception_text_outside_git(self):
+        code = "class Example {\n    void run(Exception err) {\n        " + REDIS_THROW + "\n    }\n}\n"
+        result = self.check(code)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual(result.stdout.splitlines(), [
+            "Example.java:3: Start the exception message with 'Redis' instead of 'redis'.",
+        ])
+        self.assertEqual(self.check(code.replace('"redis cluster', '"Redis cluster')).returncode, 0)
+
+    def test_skips_non_prose_and_dynamic_exception_messages(self):
+        result = self.check('''class Example {
+    void run(String message) {
+        throw new RuntimeException("cluster_enabled");
+        throw new RuntimeException("-err" + message);
+        throw new RuntimeException(message);
+        throw new IllegalArgumentException("another exception type");
+    }
+}''')
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_checks_added_exception_lines_and_preserves_old_ones_in_git_modes(self):
+        with TemporaryDirectory() as directory:
+            repo = Path(directory)
+            source = repo / "Example.java"
+            other = repo / "Untracked.java"
+            old = "class Example {\n    void old(Exception err) {\n        " + REDIS_THROW + "\n    }\n}\n"
+            new = old[:-2] + "    void another(Exception err) {\n        " + REDIS_THROW + "\n    }\n}\n"
+
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=Style Test", "-c", "user.email=style@example.invalid",
+                                "-c", "core.hooksPath=/dev/null", *args], cwd=repo, check=True, capture_output=True)
+
+            def check(*args):
+                result = subprocess.run([sys.executable, str(CHECKER), "--repo", str(repo), *args],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.stderr, "", result.stderr)
+                return result
+
+            git("init", "-q")
+            source.write_text(old, encoding="utf-8")
+            git("add", source.name)
+            git("commit", "-q", "--no-gpg-sign", "-m", "Historical lowercase exception")
+            self.assertEqual(check(source.name).returncode, 0)
+
+            other.write_text(old, encoding="utf-8")
+            result = check(other.name)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Untracked.java:3:", result.stdout)
+
+            source.write_text(new, encoding="utf-8")
+            unstaged = check(source.name)
+            git("add", source.name)
+            staged = check()
+            git("commit", "-q", "--no-gpg-sign", "-m", "Add lowercase exception")
+            committed = check("--commit", "HEAD")
+            for result in (unstaged, staged, committed):
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout.splitlines(), [
+                    "Example.java:6: Start the exception message with 'Redis' instead of 'redis'.",
+                ])

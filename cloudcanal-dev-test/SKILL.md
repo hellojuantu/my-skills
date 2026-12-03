@@ -7,6 +7,8 @@ description: Develop and build CloudCanal on Air or Pro, run tests on Mini, and 
 
 Write and build on Air or Pro. Run unit tests, frontend tests, component tests, JDBC programs, and test services on Mini.
 
+For a `format` request, run the [Java formatting review](skills/cc-java-format/SKILL.md#review-the-current-changes) and put the complete report in chat.
+
 Create, configure, run, and accept a test with [Console API automation](../cloudcanal-console-automation/SKILL.md). Open a browser only when the user asks to see the page.
 
 Prefer a test database that is already registered on Mini. Do not create a backup unless the user asks. When the user asks for a backup, follow [Backups](references/backups.md). When no registered instance fits, install one and register it with [Manual install on Mini](../datasource-lab/SKILL.md#manual-install-on-mini).
@@ -30,7 +32,7 @@ Run the change in this order.
 1. Write the scope first. Create or switch a task branch only in a repository that this change touches. Leave an unchanged repository on its current branch. When you build a dependency, use a separate checkout at the specified SHA. Do not move an unchanged repository onto a branch of the same name.
 
    Record the normal entry, the smallest reproduction, and a result you can observe. In that same note, include the repositories, the source, the target, and the job type. For each repository, include the branch, the full HEAD, and the files in this patch. When the workspace still has someone else's changes, make another checkout from the recorded HEAD. Take this round's changes with `git diff --binary HEAD`. Find new files to copy with `git ls-files --others --exclude-standard`.
-2. Change the code next. Follow [coding workflow](references/coding-workflow.md) for the code, the commit, and the QA note. Before a Poteto flow, read [Codex agents](../codex-setup/SKILL.md#codex-agents). For a small change, reproduce it, then edit the step that fails. When you change shared logic, read the callers.
+2. Change the code next. Follow [coding workflow](references/coding-workflow.md) for the code, the commit, and the QA note. When editing Java, apply [CloudCanal Java formatting](skills/cc-java-format/SKILL.md) as you work and confirm the scope before a separate formatting pass. Before a Poteto flow, read [Codex agents](../codex-setup/SKILL.md#codex-agents). For a small change, reproduce it, then edit the step that fails. When you change shared logic, read the callers.
 
    The original flows are listed in the [pstack index](references/pstack-index.md). When the user asks you to work with Claude, read the [Claude handoff](references/claude-collaboration.md).
 3. Build and test next. On the development machine, only build. For example, use Gradle `assemble`, or Maven `-Dmaven.test.skip=true package`. After a workspace dependency version changes, fill the Maven Local that IDEA uses. Follow [IDEA local dependencies](references/idea-dependencies.md). A successful isolated build does not mean that repository is ready. Run unit tests and engine component tests through the Mini entry above. When the change touches JDBC, read and write once with the real driver.
