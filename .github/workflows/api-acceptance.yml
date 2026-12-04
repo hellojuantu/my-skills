@@ -9,5 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s cloudcanal-console-automation/tests -p test_agent_corrections.py
+      - run: python3 cloudcanal-dev-test/scripts/test_slot_claim_access.py
       - run: python3 -m unittest discover -s cloudcanal-dev-test/tests -p test_browser_job.py
       - run: python3 -m unittest discover -s datasource-lab/tests -p test_slot_connections.py

@@ -11,7 +11,7 @@ The model is `model/SlotClaim.tla`. `owner` is the `claimId` in `owner.json`. `0
 
 `live` is not code. It records the reservation that has been released only by that same id. The property is `OwnerIsLive`. It is `owner = live`.
 
-`change_claim` reads and then writes inside `slot_lock`, so acquire and release are each one step in the model. That step matches `change_claim`, `acquire_claim`, and `slot_lock` in this skill's `scripts/slot_claim.py`.
+`change_claim` reads and writes inside `slot_lock`, so acquire and release are each one step in the model. See [slot_claim.py](../../scripts/slot_claim.py).
 
 ## When to rerun
 
@@ -24,10 +24,6 @@ From the `my-skills` repository root, run this.
 ```sh
 python3 cloudcanal-dev-test/skills/verify-slot-claim/scripts/code_matches_model.py
 ```
-
-The script runs in a temporary directory. It uses two writers to check that the exclusive lock is mutually exclusive. It uses two slots to check that `status` holds both shared locks the whole time it reads each record.
-
-On acquire, update, and release, the script checks the lock it holds while reading the reservation, creating the directory, replacing `owner.json`, and archiving the directory. From the read through the write, it must hold the slot exclusive lock from that same acquisition. A repeated acquire, and a release with a different `claimId`, must leave the original reservation. The exit code is 1 when any check fails. `access` records whether this run is a verification task or a JAR replacement.
 
 Then use `/statechart` to read the result for `cloudcanal-dev-test/skills/verify-slot-claim/model/SlotClaim.tla`. The passing config is the neighboring `SlotClaim.cfg`, where `CheckIds = TRUE`. The chart wording is in `view.mjs` in the same directory. Use the `/statechart` command and paths from that skill's instructions at the time. Do not copy them here.
 
