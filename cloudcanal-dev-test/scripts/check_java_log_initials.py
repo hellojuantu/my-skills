@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from check_java_call_wrap import added_lines
+from check_java_call_wrap import added_lines, pr_java_diff
 
 
 JAVA_TOKEN = re.compile(
@@ -96,6 +96,10 @@ def lowercase_initials(source):
     return sorted(violations.items())
 
 
+def message_finding(path, line, word, kind):
+    return f"{path}:{line}: Start the {kind} message with '{word[0].upper() + word[1:]}' instead of '{word}'."
+
+
 def git(repo, *args):
     return subprocess.check_output(["git", *args], cwd=repo).decode("utf-8")
 
@@ -130,14 +134,27 @@ def added_exception_lines(repo, paths, commit, working_tree):
 def main():
     parser = argparse.ArgumentParser(description="Check Java log and direct RuntimeException message initials.")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
-    parser.add_argument("--commit", help="Check the Java files changed by this commit as stored in that commit.")
+    revisions = parser.add_mutually_exclusive_group()
+    revisions.add_argument("--commit", help="Check the Java files changed by this commit as stored in that commit.")
+    revisions.add_argument("--base", help="Check log and exception lines changed between the merge base and HEAD.")
     parser.add_argument("--whole-files", action="store_true", help="Check exception messages on every line of each selected file.")
     parser.add_argument("files", nargs="*", help="Read these Java files from the working tree. Defaults to the staged Java files.")
     args = parser.parse_args()
-    if args.commit and args.files:
-        parser.error("choose either --commit or working-tree files")
+    pr_mode = args.base is not None
+    if (args.commit or pr_mode) and args.files:
+        parser.error("choose either --commit, --base, or working-tree files")
+    if pr_mode and args.whole_files:
+        parser.error("--base checks changed lines and cannot be used with --whole-files")
 
-    if args.files:
+    commit = args.commit
+    if pr_mode:
+        try:
+            _, commit, diff = pr_java_diff(args.repo, args.base)
+        except RuntimeError as error:
+            parser.error(f"cannot compare {args.base!r} with HEAD: {error}")
+        additions = added_lines(diff)
+        files = additions
+    elif args.files:
         files = args.files
     elif args.commit:
         files = git(args.repo, "diff-tree", "--root", "--no-commit-id", "--diff-merges=first-parent", "-r", "--name-only",
@@ -146,7 +163,10 @@ def main():
         files = git(args.repo, "diff", "--cached", "--name-only", "--diff-filter=ACMR",
                     "-z", "--", "*.java").split("\0")
 
-    if args.whole_files:
+    if pr_mode:
+        paths = {path: path for path in files}
+        whole_files = set()
+    elif args.whole_files:
         paths = {}
         additions, whole_files = {}, set(files)
     else:
@@ -158,12 +178,13 @@ def main():
         if not path.endswith(".java"):
             continue
         source = ((args.repo / path).read_text(encoding="utf-8") if args.files
-                  else git(args.repo, "show", f"{args.commit or ''}:{path}"))
+                  else git(args.repo, "show", f"{commit or ''}:{path}"))
         for offset, (word, kind) in lowercase_initials(source):
             line = source.count("\n", 0, offset) + 1
-            if kind == "exception" and path not in whole_files and line not in additions.get(paths[path], ()):
+            changed_lines_only = pr_mode or kind == "exception"
+            if changed_lines_only and path not in whole_files and line not in additions.get(paths[path], ()):
                 continue
-            print(f"{path}:{line}: Start the {kind} message with '{word[0].upper() + word[1:]}' instead of '{word}'.")
+            print(message_finding(path, line, word, kind))
             failed = True
     return int(failed)
 
