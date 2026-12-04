@@ -90,8 +90,6 @@ python3 scripts/check-slot-connections.py motherdata.json expected.json evidence
 
 Every instance under test on every slot in the round needs a Worker `Successful` result from this round.
 
-`check-slot-connections.py` checks ids against the full catalog. It then checks the selected range for Console API source, registration, Worker cluster, result, and time.
-
 When a result is missing or failed, keep the original message for that slot and instance. Update the check status from what you measured.
 
 ## Weekly datasource check

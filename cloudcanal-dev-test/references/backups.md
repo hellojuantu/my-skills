@@ -6,7 +6,7 @@ Move an existing backup and check it. Do not copy it, pack it again, or add anot
 
 When the user asks for a backup, put the files on the machine you are backing up, under `/tmp/codex-backup/<task>/<host-or-slot>/`. Leave release artifacts, test inputs, evidence, and decision records in their original directories.
 
-Create and check the backup with [backup.py](../scripts/backup.py). The script pins the backup root to the path above, sets the directory mode to 0700, and sets the archive and the restore manifest to mode 0600. Run the script on the machine you are backing up. The script uses only the standard library. You can copy it to Mini and run it there.
+Run [backup.py](../scripts/backup.py) on the machine you are backing up. You can copy the script to Mini and run it there.
 
 When the user asks you to back up a live file or directory:
 

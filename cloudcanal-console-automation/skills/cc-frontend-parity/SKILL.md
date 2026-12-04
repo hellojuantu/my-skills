@@ -96,18 +96,16 @@ When frontend groups change, update the Python constants before you claim parity
 
 Datasource create and update APIs, and data job create APIs, do not share one payload lifetime. Datasource management saves the reusable datasource object. Data job creation copies selected connection fields and dynamic config into the task. Check both surfaces when a datasource-specific setting is involved.
 
-Trace these dynamically. Or query these dynamically.
-
 - A TiDB source needs the SQL host and the PD host copied into the job. Fixing the datasource host alone does not fix an existing TiDB-source job.
 - StarRocks, Doris, and SelectDB need HTTP, FE, and BE address fields copied when the frontend includes them.
 - Kafka and other MQ sources may use `ANY_DB` or topic mapping plus source-specific WebOp fields.
 - Secret fields may be masked on query. A repair flow needs credentials the user provides, or a captured frontend payload.
 
-For a failed async create, use `list-job-configs --config-name NAME` for each affected field. Identify the job entry by `endPointType` and `configType`. Compare its saved value with the datasource detail. If the saved values differ, repair the job copy. If the saved values differ, retry the console task. If test data was initialized on the old endpoint, recreate the dataset. If test data was initialized on the old endpoint, reinitialize the dataset instead.
+For a failed async create, compare the task's saved config with the datasource detail. Check where you initialized the test data. If the saved config differs or the data is on the old endpoint, follow the [copied datasource config repair](../cc-job-operations/SKILL.md#repair-copied-datasource-configs).
 
 ## Create-job shape checks
 
-Dry-run these fields. Inspect these fields.
+Check these fields in the dry run.
 
 - A normal DB target usually has `targetSchema: null`.
 - An MQ source to a normal DB target has a target DB schema and `ANY_DB`.

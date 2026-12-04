@@ -8,7 +8,7 @@
 
 在 Air 或 Pro 上开发和构建。单测、前端测试、JDBC 和测试服务在 Mini 上跑。入口是 [run_mini_test.py](../scripts/run_mini_test.py)。核对回执里的主机和退出码。
 
-现有版本上建任务或查看任务时，直接打开 Mini Console。记下入口和任务 ID。要部署改过的代码时，先独占一个槽位。做法在 [槽位发布](mini-release.md)。槽位都被占时，列出占用的主机和会话，等用户选。验收后把预留标成 `awaiting-handoff`。用户明确说释放，再释放。启动任务时不要查槽位预留。
+现有版本上建任务或查看任务时，直接调用 Mini Console API。用户要求看页面时再打开浏览器。记下入口和任务 ID。要部署改过的代码时，先独占一个槽位。做法在 [槽位发布](mini-release.md)。槽位都被占时，列出占用的主机和会话，等用户选。验收后把预留标成 `awaiting-handoff`。用户明确说释放，再释放。按产品已有条件启动任务，启动时不查槽位预留。
 
 本轮新建并启动的增量验收任务，目标读回之后停掉。用户要求继续跑时，记下任务状态。停完后查询同一任务，确认增量子任务是 `STOP`。做法在 [新建增量验收任务收尾](browser-job.md#stop-a-new-incremental-acceptance-job)。
 
@@ -18,12 +18,7 @@
 
 改 Java 时就按 [Java 格式与可读性](../skills/cc-java-format/SKILL.md) 排好新增和修改的代码。单独运行 IDEA 格式化或手工重排现有代码前，列出范围和改法，等用户确认。提交前只做只读检查。
 
-改到相关代码时跑对应的检查。
-
-- Console 返回值里，一个值只用接口里的那一个字段。在 my-skills 仓库运行 `python3 cloudcanal-console-automation/scripts/check_console_field_aliases.py`。
-- 启动任务不查槽位预留。不要写产品里没有的门禁。在 my-skills 仓库运行 `python3 cloudcanal-console-automation/scripts/check_no_invented_gates.py`。
-- Mini 控制台主机名从 `mini.env` 读。不要在脚本里写死 `http://mini:`。在 my-skills 仓库运行 `python3 cloudcanal-console-automation/scripts/check_mini_host.py`。
-- 查询预留用共享锁。`change_claim` 必须拿独占锁。检查要看到这次调用，不能只看锁函数本身。在 my-skills 仓库运行 `python3 cloudcanal-dev-test/skills/verify-slot-claim/scripts/code_matches_model.py`。
+改 Console 或槽位脚本后，在 my-skills 仓库运行 `python3 -m unittest discover -s cloudcanal-console-automation/tests -p test_agent_corrections.py`。
 
 Console 页面用已经登录的会话。Mini Automation 用自己的 `login --save-cookie`。会话和槽位对应。遇到登录页、单点登录或身份复核，停在这一步，交给用户。
 
