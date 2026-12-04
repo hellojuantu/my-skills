@@ -16,7 +16,7 @@ from check_java_qualifier_wrap import code_lexemes, report_qualifier_wraps
 BLOCK_GAP_MESSAGES = {
     "if-gap": "Insert a blank line between these if blocks.",
     "loop-gap": "Insert a blank line before the loop after this multiline call.",
-    "return-gap": "Insert a blank line after this early-return block.",
+    "return-gap": "Insert a blank line before this statement to separate it from the preceding early-return if block.",
 }
 
 
