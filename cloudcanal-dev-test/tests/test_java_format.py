@@ -260,7 +260,8 @@ class JavaFormatTest(unittest.TestCase):
                     self.assertEqual(findings, [
                         "RedisFullProducer.java:12: Insert a blank line before the loop after this multiline call.",
                         "RedisFullProducer.java:24: Insert a blank line between these if blocks.",
-                        "RedisFullProducer.java:45: Insert a blank line after this early-return block.",
+                        "RedisFullProducer.java:45: Insert a blank line before this statement "
+                        "to separate it from the preceding early-return if block.",
                     ])
 
             source.write_text(before, encoding="utf-8")
