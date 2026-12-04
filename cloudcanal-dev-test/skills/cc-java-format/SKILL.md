@@ -58,8 +58,10 @@ if (config.isHealthCheckEnabled()) {
 
 ## Check behavior
 
-The format checker runs the existing whitespace, call-wrapping, and message checks. It checks both logs and direct `RuntimeException` messages throughout every file in scope, including existing lines. The call check validates existing `( //` markup on changed calls. Use the formatter preview to find new candidates for manual wrapping.
+Run with JDK 17 or newer. The working-tree check reports log and direct `RuntimeException` capitalization throughout each changed file. Use the formatter preview to find candidates for manual wrapping.
 
-The checker reports newly adjacent single-line `static final` declarations, including when a change deletes the only blank line between them.
+The checker reports changed block boundaries that lack an empty line. It covers two sibling braced `if` statements and a multiline standalone call followed by a sibling `for` loop. The worktree check also reports newly adjacent single-line `static final` declarations.
 
 For an audit of an existing commit, run `check_java_log_initials.py --commit <commit>`. If a check flags an existing line outside an approved edit, show the line before asking to include it.
+
+To check committed PR changes, run `check_java_format.py --base <target-ref>`. Pass `--head <commit>` to check a historical snapshot. This mode checks added message lines, changed `if` braces and block spacing, and changed production `static final` field spacing. It blocks unused parameters in new or changed private method signatures. Findings in eligible shared signatures are warnings.

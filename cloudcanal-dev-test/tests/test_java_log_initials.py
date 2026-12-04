@@ -119,3 +119,67 @@ class JavaLogInitialsTest(unittest.TestCase):
                 self.assertEqual(result.stdout.splitlines(), [
                     "Example.java:6: Start the exception message with 'Redis' instead of 'redis'.",
                 ])
+
+    def test_checks_all_pr_commits_and_ignores_existing_violations(self):
+        with TemporaryDirectory() as directory:
+            repo = Path(directory)
+            source = repo / "数据源 Tests" / "Example.java"
+            old = (
+                'class Example {\n'
+                '    void old(Exception err) {\n'
+                '        log.warn("old log message");\n'
+                f'        {REDIS_THROW}\n'
+                '    }\n'
+                '}\n'
+            )
+            added_method = (
+                '    void added(Exception err) {\n'
+                '        log.warn("new log message");\n'
+                f'        {REDIS_THROW}\n'
+                '    }\n'
+            )
+            new = old[:-2] + added_method + "}\n"
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=Style Test", "-c", "user.email=style@example.invalid",
+                     "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", *args],
+                    cwd=repo, text=True,
+                )
+
+            command = [sys.executable, str(CHECKER), "--repo", str(repo), "--base", "target"]
+            git("init", "-q", "-b", "target")
+            source.parent.mkdir()
+            source.write_text(old, encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "Historical style violations")
+            git("switch", "-qc", "change")
+            source.write_text(new, encoding="utf-8")
+            git("commit", "-qam", "Add lowercase messages")
+            (repo / "note.txt").write_text("Follow-up\n", encoding="utf-8")
+            git("add", "note.txt")
+            git("commit", "-qm", "Second commit without Java changes")
+            git("switch", "-q", "target")
+            source.write_text(old.replace('"old log', '"Old log'), encoding="utf-8")
+            git("commit", "-qam", "Advance the target branch")
+            git("switch", "-q", "change")
+            self.assertEqual(git("status", "--porcelain"), "")
+
+            failed = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
+            path = source.relative_to(repo).as_posix()
+            self.assertEqual(failed.stdout.splitlines(), [
+                f"{path}:7: Start the log message with 'New' instead of 'new'.",
+                f"{path}:8: Start the exception message with 'Redis' instead of 'redis'.",
+            ])
+
+            fixed_method = added_method.replace('"new log', '"New log').replace(
+                '"redis cluster', '"Redis cluster',
+            )
+            source.write_text(old[:-2] + fixed_method + "}\n", encoding="utf-8")
+            uncommitted = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(uncommitted.stdout, failed.stdout)
+            self.assertEqual(uncommitted.returncode, 1)
+            git("commit", "-qam", "Capitalize the new messages")
+            passed = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
