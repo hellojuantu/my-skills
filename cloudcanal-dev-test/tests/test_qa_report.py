@@ -128,3 +128,30 @@ class QaReportCheck(unittest.TestCase):
         report = REPORT + "  - 示例\n\n    ```sh\n# This is a shell comment\n    ```\n"
         result = self.check(report)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_job_parameters_in_inline_code(self):
+        for label, inline, assignment in (
+            ("任务配置为 ", "`useTypedField=true`", "useTypedField=true"),
+            ("任务配置为 ", "`` useTypedField=true ``", "useTypedField=true"),
+            ("任务参数：", '`tableFilter="order detail"`', 'tableFilter="order detail"'),
+            ("任务配置：", "`tableFilter=`", "tableFilter="),
+            ("作业参数 ", '`tableFilter = "order detail"`', 'tableFilter = "order detail"'),
+        ):
+            with self.subTest(inline=inline):
+                report = REPORT.replace(
+                    "实库逐条对账通过。",
+                    f"实库逐条对账通过。{label}{inline}。",
+                )
+                result = self.check(report)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(f"Write {assignment} as plain text in 测试", result.stderr)
+
+    def test_accepts_plain_job_parameters_and_code_examples(self):
+        report = REPORT.replace(
+            "实库逐条对账通过。",
+            "实库逐条对账通过。任务配置为 useTypedField=true，核对 SQL 条件 `id=1`、`t.id = 1`，"
+            "脱敏函数为 `x=>x+1`。",
+        )
+        report += "  - 环境示例\n\n    ```sh\n    useTypedField=true\n    ```\n"
+        result = self.check(report)
+        self.assertEqual(result.returncode, 0, result.stderr)
