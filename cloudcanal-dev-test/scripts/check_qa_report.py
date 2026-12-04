@@ -20,6 +20,9 @@ DONE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 TEST_STATUS = re.compile(r"\s*【[^】]+】\s*$")
+INLINE_CODE = re.compile(r"(?<![\\`])(`+)(?!`)([^\n]*?)(?<!`)\1(?!`)")
+CONFIG_LABEL = re.compile(r"(?:任务|作业)(?:配置|参数)[ \t]*(?:为|[:：])?[ \t]*$")
+CONFIG_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*[ \t]*=(?![=>]).*")
 
 
 def visible_text(source):
@@ -101,7 +104,8 @@ def problems(report, template, version):
 
     requirements_section = sections[2][1]
     requirements = [item.strip() for item in BULLET.findall(requirements_section)]
-    test_blocks = blocks(sections[3][1], BULLET)
+    test_section = sections[3][1]
+    test_blocks = blocks(test_section, BULLET)
     test_items = [match[1].strip() for match, _ in test_blocks]
     tests = [item if item in requirements else TEST_STATUS.sub("", item) for item in test_items]
     if DONE.search(requirements_section):
@@ -111,6 +115,11 @@ def problems(report, template, version):
     for match, body in test_blocks:
         if not child_bullets(match, body):
             errors.append(f"Add a test result or pending case under {match[1].strip()}.")
+    for line in test_section.splitlines():
+        for code in INLINE_CODE.finditer(line):
+            assignment = code[2].strip()
+            if CONFIG_LABEL.search(line[:code.start()]) and CONFIG_ASSIGNMENT.fullmatch(assignment):
+                errors.append(f"Write {assignment} as plain text in 测试.")
 
     return errors
 
