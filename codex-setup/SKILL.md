@@ -21,14 +21,14 @@ Current Codex enables subagents by default. Check `agents.enabled` in `config.to
 
 ## Codex agents
 
-| pstack role | Codex agent | Model | Effort |
-| --- | --- | --- | --- |
-| `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb` | `pstack_builder` | `gpt-6.2-astra` | `high` |
-| `judgment and prose` | `pstack_judgment` | `gpt-6.2-sol` | `high` |
-| `swarm workers` | `pstack_worker` | `gpt-6.2-sol` | `medium` |
-| `arena runners` | `pstack_builder`, `pstack_worker`, `pstack_judgment` | see each agent | see each agent |
-| `arena cross-judge pool` | When there is no model from a second vendor, the main agent gathers the candidate evidence and states the review scope. | | |
-| `interrogate reviewers` | `pstack_code_review`, `pstack_worker`, `pstack_regression_review` | `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra` | all `medium` |
+| pstack role | Codex agent |
+| --- | --- |
+| `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb` | `pstack_builder` |
+| `judgment and prose` | `pstack_judgment` |
+| `swarm workers` | `pstack_worker` |
+| `arena runners` | `pstack_builder`, `pstack_worker`, `pstack_judgment` |
+| `arena cross-judge pool` | When there is no model from a second vendor, the main agent gathers the candidate evidence and states the review scope. |
+| `interrogate reviewers` | `pstack_code_review`, `pstack_worker`, `pstack_regression_review` |
 
 When Codex can delegate by name, use these agent names. When the tool accepts only a model and an effort, read `model` and `model_reasoning_effort` from the matching TOML. When the full session history is needed, inherit the main session's model and effort.
 
