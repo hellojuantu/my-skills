@@ -180,7 +180,7 @@ class JavaFormatTest(unittest.TestCase):
             passed = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
 
-    def test_java_spacing_after_wrapped_call_and_between_sibling_ifs(self):
+    def test_java_spacing_at_changed_block_boundaries(self):
         before = """class RedisFullProducer {
     void start() {
         RedisDsUtil.initJedisList( //
@@ -221,9 +221,23 @@ class JavaFormatTest(unittest.TestCase):
             consume(second);
         }
     }
+
+    void convertAndDownStream(RedisEvent event) {
+        if (event instanceof PostRdbSyncEvent) {
+            unfinishedNodeCount.decrementAndGet();
+            return;
+        }
+
+        RdbRecord rdbRecord = redisEventProcessor.processRedisEventToRecord(event, -1);
+        if (rdbRecord != null) {
+            recordQueue.put(rdbRecord);
+        }
+    }
 }
 """
-        after = before.replace(");\n\n        for", ");\n        for").replace("}\n\n            if", "}\n            if")
+        after = before.replace(");\n\n        for", ");\n        for")
+        after = after.replace("}\n\n            if", "}\n            if")
+        after = after.replace("}\n\n        RdbRecord", "}\n        RdbRecord")
         with TemporaryDirectory() as directory:
             repo = Path(directory)
             source = repo / "RedisFullProducer.java"
@@ -234,7 +248,8 @@ class JavaFormatTest(unittest.TestCase):
             command = [sys.executable, str(CHECKER), "--repo", str(repo)]
             source.write_text(after, encoding="utf-8")
             worktree = subprocess.run(command, capture_output=True, text=True)
-            commit_changes(repo, "Remove the two block separators")
+            commit_changes(repo, "Remove the block separators")
+            unspaced_commit = git(repo, "rev-parse", "HEAD").strip()
             pr_command = [*command, "--base", base]
             pr = subprocess.run(pr_command, capture_output=True, text=True)
 
@@ -245,12 +260,14 @@ class JavaFormatTest(unittest.TestCase):
                     self.assertEqual(findings, [
                         "RedisFullProducer.java:12: Insert a blank line before the loop after this multiline call.",
                         "RedisFullProducer.java:24: Insert a blank line between these if blocks.",
+                        "RedisFullProducer.java:45: Insert a blank line after this early-return block.",
                     ])
 
             source.write_text(before, encoding="utf-8")
             commit_changes(repo, "Restore the separators")
-            fixed = subprocess.run(pr_command, capture_output=True, text=True)
+            fixed = subprocess.run([*command, "--base", unspaced_commit], capture_output=True, text=True)
             self.assertEqual(fixed.returncode, 0, fixed.stdout + fixed.stderr)
+            self.assertIn("Block spacing passed", fixed.stdout)
 
     def test_pr_block_spacing_checks_colon_cases_and_deletion_only(self):
         before = """class Example {

@@ -114,6 +114,8 @@ class CheckJavaLayout {
                 for (StatementTree statement : statements) {
                     if (isIfBlock(previous) && isIfBlock(statement)) {
                         reportPair("if-gap", previous, statement);
+                    } else if (isEarlyReturn(previous)) {
+                        reportPair("return-gap", previous, statement);
                     } else if ((statement.getKind() == Tree.Kind.FOR_LOOP
                             || statement.getKind() == Tree.Kind.ENHANCED_FOR_LOOP)
                             && previous instanceof ExpressionStatementTree expression
@@ -141,6 +143,15 @@ class CheckJavaLayout {
 
             private boolean isIfBlock(Tree tree) {
                 return tree instanceof IfTree branch && branch.getThenStatement().getKind() == Tree.Kind.BLOCK;
+            }
+
+            private boolean isEarlyReturn(Tree tree) {
+                if (!(tree instanceof IfTree branch) || branch.getElseStatement() != null
+                        || !(branch.getThenStatement() instanceof BlockTree block)) {
+                    return false;
+                }
+                List<? extends StatementTree> statements = block.getStatements();
+                return !statements.isEmpty() && statements.get(statements.size() - 1).getKind() == Tree.Kind.RETURN;
             }
 
             private long line(long position) {

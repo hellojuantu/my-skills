@@ -60,7 +60,7 @@ if (config.isHealthCheckEnabled()) {
 
 Run with JDK 17 or newer. The working-tree check reports log and direct `RuntimeException` capitalization throughout each changed file. Use the formatter preview to find candidates for manual wrapping.
 
-The checker reports changed block boundaries that lack an empty line. It covers two sibling braced `if` statements and a multiline standalone call followed by a sibling `for` loop. The worktree check also reports newly adjacent single-line `static final` declarations.
+The checker reports changed block boundaries that lack an empty line. It covers two sibling braced `if` statements, a multiline standalone call followed by a sibling `for` loop, and a braced early-return guard followed by another statement. The worktree check also reports newly adjacent single-line `static final` declarations.
 
 For an audit of an existing commit, run `check_java_log_initials.py --commit <commit>`. If a check flags an existing line outside an approved edit, show the line before asking to include it.
 
