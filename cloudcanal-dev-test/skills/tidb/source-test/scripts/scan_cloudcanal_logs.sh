@@ -3,6 +3,7 @@ set -euo pipefail
 
 MAIN_LOG="${CC_MAIN_LOG:-}"
 APPLY_LOG="${CC_APPLY_LOG:-}"
+START_LINE="${CC_START_LINE:-}"
 START_OFFSET="${CC_START_OFFSET:-1}"
 LOG_HOST="${CC_LOG_HOST:-}"
 LOG_USER="${CC_LOG_USER:-}"
@@ -33,19 +34,31 @@ remote_cmd() {
 
 tail_from_offset() {
   local file="$1"
-  remote_cmd "tail -c +$START_OFFSET '$file'"
+  if [[ -n "$START_LINE" ]]; then
+    remote_cmd "tail -n +$START_LINE '$file'"
+  else
+    remote_cmd "tail -c +$START_OFFSET '$file'"
+  fi
 }
 
 count_pattern() {
   local pattern="$1"
-  tail_from_offset "$MAIN_LOG" | rg -c "$pattern" || true
+  if command -v rg >/dev/null 2>&1; then
+    tail_from_offset "$MAIN_LOG" | rg -c "$pattern" || true
+  else
+    tail_from_offset "$MAIN_LOG" | grep -Ec "$pattern" || true
+  fi
 }
 
 echo "main_log=$MAIN_LOG"
 if [[ -n "$APPLY_LOG" ]]; then
   echo "apply_log=$APPLY_LOG"
 fi
-echo "start_offset=$START_OFFSET"
+if [[ -n "$START_LINE" ]]; then
+  echo "start_line=$START_LINE"
+else
+  echo "start_offset=$START_OFFSET"
+fi
 echo
 
 echo "-- expected recovery counts --"
@@ -83,11 +96,19 @@ done
 
 echo
 echo "-- latest metrics --"
-tail_from_offset "$MAIN_LOG" | rg '\[METRICS\]' | tail -n 8 || true
+if command -v rg >/dev/null 2>&1; then
+  tail_from_offset "$MAIN_LOG" | rg '\[METRICS\]' | tail -n 8 || true
+else
+  tail_from_offset "$MAIN_LOG" | grep -E '\[METRICS\]' | tail -n 8 || true
+fi
 
 echo
 echo "-- latest recovery lines --"
-tail_from_offset "$MAIN_LOG" | rg 'DEADLINE_EXCEEDED|not_leader|epoch_not_match|region_not_found|Begin to re schedule|Region is initialized|\[REAL DDL\]|Fetch data rows' | tail -n 120 || true
+if command -v rg >/dev/null 2>&1; then
+  tail_from_offset "$MAIN_LOG" | rg 'DEADLINE_EXCEEDED|not_leader|epoch_not_match|region_not_found|Begin to re schedule|Region is initialized|\[REAL DDL\]|Fetch data rows' | tail -n 120 || true
+else
+  tail_from_offset "$MAIN_LOG" | grep -E 'DEADLINE_EXCEEDED|not_leader|epoch_not_match|region_not_found|Begin to re schedule|Region is initialized|\[REAL DDL\]|Fetch data rows' | tail -n 120 || true
+fi
 
 if [[ -n "$APPLY_LOG" ]]; then
   echo
