@@ -11,9 +11,6 @@ ROOTS = (
     "cloudcanal-console-automation/scripts",
     "cloudcanal-dev-test/scripts",
     "datasource-lab/scripts",
-    ".codex/skills/cloudcanal-console-automation/scripts",
-    ".codex/skills/cloudcanal-dev-test/scripts",
-    ".codex/skills/datasource-lab/scripts",
 )
 
 

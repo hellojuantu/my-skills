@@ -216,6 +216,28 @@ class JobMutationTest(unittest.TestCase):
         self.assertIn("id=21", stdout.getvalue())
         self.assertNotIn(datajob.START_JOB_PATH, self.client.requests)
 
+    def start(self):
+        args = self.parser.parse_args(["start-job", "--job-id", "21"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            return datajob.start_datajob_cmd(args, self.client)
+
+    def test_start_job_redirects_a_never_activated_job_to_continue_job(self):
+        for state in ({"dataTaskState": "INIT"}, {"currTaskStatus": "UNKNOWN"}):
+            self.client.requests = []
+            self.client.job.update({"fsmActive": False, "lifeCycleState": "CREATED", "dataTaskState": None, "currTaskStatus": None, **state})
+            with self.assertRaisesRegex(ValueError, "continue-job"):
+                self.start()
+            self.assertNotIn(datajob.START_JOB_PATH, self.client.requests)
+
+    def test_start_job_resumes_a_stopped_job_and_waits_for_running_build(self):
+        self.client.job.update({"fsmActive": False, "lifeCycleState": "CREATED", "dataTaskState": "INCREMENT", "currTaskStatus": "STOP"})
+        self.assertEqual(0, self.start())
+        self.assertIn(datajob.START_JOB_PATH, self.client.requests)
+
+        self.client.requests = []
+        self.client.job.update({"dataTaskState": "INIT", "dataTasks": [{"dataTaskType": "BUILD_STRUCT", "dataTaskId": 1, "dataTaskStatus": "RUNNING"}]})
+        self.assertFalse(datajob.needs_first_activation(self.client.job))
+
     def test_explicit_stage_must_exist_and_automatic_selection_still_works(self):
         self.client.job["dataTaskState"] = "CHECK"
         args = self.parser.parse_args(["tail-task-log", "--job-id", "21", "--task-type", "CHECK"])
