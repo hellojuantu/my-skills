@@ -5,17 +5,11 @@ description: Run and verify CloudCanal TiDB source CDC regression tests, includi
 
 # CloudCanal TiDB Source Test
 
-Run a CloudCanal TiDB source CDC regression pass focused on data consistency, region subscription recovery, and DDL barriers.
+Confirm inputs before running: log host/SSH access and paths (`<TASK>_INCREMENT.log`, `apply_commit.log`, optional `diff.log`), source TiDB + target DB credentials (env vars only), PD endpoint, task start time (pre-task seed rows are not CDC loss), and permission for destructive DDL or `cdcStubTimeout`/`fastFailKeywords` DEADLINE edits.
 
-## Required Inputs
+- **18-case plan**: use the canonical [e2e-case-plan.md](../cdc-integration/references/e2e-case-plan.md).
+- **DB & stress tool**: `scripts/tidb_cdc_db_tool.py --help` (`prepare-schema`, `counts`, `post-probe`, `combo-stress`).
+- **Log scanner**: `scripts/scan_cloudcanal_logs.sh` (holds all recovery & fatal marker patterns; pass `CC_MAIN_LOG`, `CC_APPLY_LOG`, and `CC_START_LINE` for line offsets or `CC_START_OFFSET` for byte offsets).
+- **Log interpretation**: temporary nonzero `errRegionSize`/`uninitializedRegionSize` is acceptable if final metrics return to `0` and post-recovery DML syncs; `SKIP_SPAN_...` is normal for unsubscribed tables unless the subscribed table's own markers are lost.
 
-Confirm before running: log host/SSH access and log paths (`<TASK>_INCREMENT.log`, `apply_commit.log`, optional `diff.log`); source TiDB and target DB connection info + test DB; PD HTTP endpoint (`http://<pd-host>:2379`); task start time (to distinguish pre-task seed rows); whether destructive DDL (`TRUNCATE`/`PARTITION`) and manual `cdcStubTimeout`/`fastFailKeywords` DEADLINE testing are allowed. Never put passwords in skill files—use env vars.
-
-## Workflow
-
-1. Select cases from [references/case-plan.md](references/case-plan.md) and log rules from [references/log-verification.md](references/log-verification.md).
-2. Ensure CloudCanal subscribes the dedicated test DB, capture log line offsets (`CC_START_OFFSET`) before each disruptive case, and write uniquely prefixed markers.
-3. Use `scripts/tidb_cdc_db_tool.py` (`prepare-schema`, `counts`, `post-probe`, `combo-stress` — run `--help` for flags and `CC_SRC_*`/`CC_DST_*`/`CC_TEST_DB` env vars) and `scripts/scan_cloudcanal_logs.sh` (`CC_MAIN_LOG`, `CC_APPLY_LOG`, optional `CC_LOG_HOST`/`CC_LOG_USER`/`CC_LOG_PASS`).
-4. Verify both target data and logs. Temporary nonzero `errRegionSize`/`uninitializedRegionSize` during disruption is normal if final metrics return to `0` and post-recovery DML syncs. Rows created before incremental task start are not CDC loss.
-
-Report environment/paths, cases run, marker prefixes and counts, log/metric recovery evidence, manual parameter changes, and known non-issues.
+Report environment/paths, cases run, marker counts, log/metric evidence, manual parameter edits, and known non-issues.
