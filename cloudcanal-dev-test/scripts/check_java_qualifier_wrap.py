@@ -1,18 +1,21 @@
-"""Find qualified accesses separated by the canal-format preview."""
+"""Check Java formatting and qualified-access wraps against the current project's canal-format profile."""
 
 import bisect
+import difflib
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+import xml.etree.ElementTree as ET
 
 from check_java_call_wrap import JAVA_LEXEME
 
 
 IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*\Z")
 LEADING_DOT = re.compile(r"\s*\.[A-Za-z_$]")
+DEFAULT_PROFILE_NAME = "canal-format"
 
 
 def code_lexemes(text):
@@ -55,38 +58,145 @@ def eclipse_jar():
     return next(iter(jars), None)
 
 
-def report_qualifier_wraps(repo, files):
-    profile = repo / "codeformat.xml"
-    if not profile.is_file():
-        print("canal-format preview unavailable (no codeformat.xml in this repository)")
+def parse_idea_formatter_config(project_root):
+    config_file = project_root / ".idea/eclipseCodeFormatter.xml"
+    if not config_file.is_file():
+        return None
+    try:
+        tree = ET.parse(config_file)
+    except ET.ParseError:
+        return None
+
+    options = {}
+    for option in tree.findall(".//ProjectSpecificProfile/option"):
+        name = option.attrib.get("name")
+        value = option.attrib.get("value")
+        if name and value is not None:
+            options[name] = value
+
+    raw_path = options.get("pathToConfigFileJava")
+    if not raw_path:
+        return None
+    resolved = Path(raw_path.replace("$PROJECT_DIR$", str(project_root))).expanduser()
+    if not resolved.is_absolute():
+        resolved = (project_root / resolved).resolve()
+    if not resolved.is_file():
+        return None
+    profile_name = options.get("selectedJavaProfile") or DEFAULT_PROFILE_NAME
+    return resolved, profile_name
+
+
+def resolve_formatter_config(repo):
+    """Resolve the Eclipse formatter XML and profile name from the target project first."""
+    repo = Path(repo).resolve()
+    if idea_config := parse_idea_formatter_config(repo):
+        return idea_config
+
+    local_profile = repo / "codeformat.xml"
+    if local_profile.is_file():
+        return local_profile, DEFAULT_PROFILE_NAME
+
+    if repo.parent != repo:
+        if parent_config := parse_idea_formatter_config(repo.parent):
+            return parent_config
+
+    return None
+
+
+def format_drift_hunks(source, preview, changed_lines):
+    """Return 1-based source line numbers where changed lines differ from the project's formatter preview."""
+    if source == preview or not changed_lines:
+        return []
+    src_lines = source.splitlines()
+    prev_lines = preview.splitlines()
+    matcher = difflib.SequenceMatcher(a=src_lines, b=prev_lines, autojunk=False)
+    drifts = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        start_line = i1 + 1
+        end_line = max(i2, start_line)
+        if any(start_line <= line <= end_line for line in changed_lines):
+            sample = src_lines[i1].strip() if i1 < len(src_lines) else ""
+            expected = prev_lines[j1].strip() if j1 < len(prev_lines) else ""
+            drifts.append((start_line, sample, expected))
+    return drifts
+
+
+def format_profile_label(repo, profile_path, profile_name):
+    try:
+        display = profile_path.relative_to(Path(repo).resolve()).as_posix()
+    except ValueError:
+        display = str(profile_path)
+    return f"{display} [{profile_name}]"
+
+
+def report_qualifier_wraps(repo, files, additions=None, *, sources=None, require_tool=True):
+    resolved = resolve_formatter_config(repo)
+    if resolved is None:
+        print("canal-format preview unavailable (no codeformat.xml or .idea/eclipseCodeFormatter.xml found for this project)")
         return False
 
+    profile, profile_name = resolved
+    label = format_profile_label(repo, profile, profile_name)
     jar = eclipse_jar()
     bundled_java = Path("/Applications/IntelliJ IDEA.app/Contents/jbr/Contents/Home/bin/java")
     java = str(bundled_java) if bundled_java.is_file() else shutil.which("java")
     if jar is None or not jar.is_file() or java is None:
-        print("canal-format preview unavailable (requires Java and IntelliJ Eclipse Formatter; set CC_ECLIPSE_FORMATTER_JAR)")
-        return True
+        print(f"canal-format preview ({label}) unavailable (requires Java and IntelliJ Eclipse Formatter; set CC_ECLIPSE_FORMATTER_JAR)")
+        return bool(require_tool)
 
     runner = Path(__file__).with_name("JavaFormatPreview.java")
     with TemporaryDirectory() as directory:
+        out_dir = Path(directory) / "out"
+        out_dir.mkdir()
+        if sources is not None:
+            in_dir = Path(directory) / "in"
+            in_dir.mkdir()
+            input_paths = []
+            for index, path in enumerate(files):
+                snapshot = in_dir / f"{index}.java"
+                snapshot.write_text(sources[path], encoding="utf-8")
+                input_paths.append(str(snapshot))
+        else:
+            input_paths = list(files)
+
         result = subprocess.run(
-            [java, "-cp", str(jar), str(runner), str(profile), directory, *files], cwd=repo,
-            capture_output=True, text=True,
+            [java, "-cp", str(jar), str(runner), "--profile", profile_name, str(profile), str(out_dir), *input_paths],
+            cwd=repo,
+            capture_output=True,
+            text=True,
         )
         if result.returncode:
-            print("canal-format preview failed")
+            print(f"canal-format preview ({label}) failed")
             print(result.stderr.rstrip())
             return True
 
-        findings = []
+        wrap_findings = []
+        drift_findings = []
         for index, path in enumerate(files):
-            source = (repo / path).read_text(encoding="utf-8")
-            preview = (Path(directory) / f"{index}.java").read_text(encoding="utf-8")
+            source = sources[path] if sources is not None else (Path(repo) / path).read_text(encoding="utf-8")
+            preview = (out_dir / f"{index}.java").read_text(encoding="utf-8")
+            break_lines = set()
             for source_line, preview_line, access in qualifier_breaks(source, preview):
+                if source_line:
+                    break_lines.add(source_line)
                 location = f"{path}:{source_line}" if source_line else f"{path} (preview line {preview_line})"
-                findings.append(f"{location}: Keep the qualifier with its member: {access}")
-        print(f"canal-format preview covered all {len(files)} Java files ({len(findings)} qualifier breaks)")
-        for finding in findings:
+                wrap_findings.append(f"{location}: Keep the qualifier with its member: {access}")
+            if additions and path in additions:
+                for line_no, sample, expected in format_drift_hunks(source, preview, additions[path]):
+                    if line_no in break_lines:
+                        continue
+                    drift_findings.append(
+                        f"{path}:{line_no}: Format changed code with project {label} (got: {sample[:80]!r}, expected: {expected[:80]!r})."
+                    )
+
+        print(
+            f"canal-format preview ({label}) covered all {len(files)} Java files "
+            f"({len(wrap_findings)} qualifier breaks, {len(drift_findings)} format diffs on changed lines)"
+        )
+        for finding in wrap_findings:
             print(finding)
-        return bool(findings)
+        for finding in drift_findings:
+            print(finding)
+        return bool(wrap_findings or drift_findings)

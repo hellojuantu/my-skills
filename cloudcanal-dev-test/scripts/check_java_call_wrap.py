@@ -142,15 +142,35 @@ def removed_call_wraps(diff):
             line += 1
 
 
+def is_closing_paren_line(stripped):
+    """Return True when a line starts with ')' closing the wrapped call."""
+    return stripped.startswith(")")
+
+
 def call_violation(lines, start):
     index = start + 1
+    depth = 1
     while index < len(lines):
         stripped = lines[index].strip()
-        if stripped == ");":
+        if depth == 1 and is_closing_paren_line(stripped):
             return None
         if stripped.endswith(" //"):
-            if has_multiple_arguments(stripped):
-                return index, "Put one argument per line: " + stripped
+            if depth == 1:
+                if has_multiple_arguments(stripped):
+                    return index, "Put one argument per line: " + stripped
+                if stripped.startswith(("Boolean.TRUE.equals(", "Boolean.FALSE.equals(")):
+                    return index, "Name the boolean in a local variable before passing it to the wrapped call. " + stripped
+            tokens = code_tokens(stripped)
+            depth += tokens.count("(") - tokens.count(")")
+            if depth <= 0:
+                return None
+            index += 1
+            continue
+        if depth > 1:
+            tokens = code_tokens(stripped)
+            depth += tokens.count("(") - tokens.count(")")
+            if depth <= 0:
+                return None
             index += 1
             continue
         return index, (
@@ -160,18 +180,12 @@ def call_violation(lines, start):
     return start, "Unclosed // call"
 
 
-def violations(repo, diff, untracked):
+def violations_in_sources(sources, diff, touched):
     found = list(removed_call_wraps(diff))
-    touched = added_lines(diff)
-    for path in untracked:
-        if path.endswith(".java"):
-            text = (repo / path).read_text(encoding="utf-8", errors="replace")
-            touched.setdefault(path, set()).update(range(1, text.count("\n") + 2))
     for path, numbers in sorted(touched.items()):
-        file_path = repo / path
-        if not file_path.is_file():
+        source = sources.get(path)
+        if source is None:
             continue
-        source = file_path.read_text(encoding="utf-8", errors="replace")
         lines = source.splitlines()
         for start in call_starts(source):
             violation = call_violation(lines, start)
@@ -184,14 +198,42 @@ def violations(repo, diff, untracked):
     return found
 
 
+def violations(repo, diff, untracked):
+    touched = added_lines(diff)
+    sources = {}
+    for path in untracked:
+        if path.endswith(".java") and (repo / path).is_file():
+            text = (repo / path).read_text(encoding="utf-8", errors="replace")
+            sources[path] = text
+            touched.setdefault(path, set()).update(range(1, text.count("\n") + 2))
+    for path in touched:
+        if path not in sources and (repo / path).is_file():
+            sources[path] = (repo / path).read_text(encoding="utf-8", errors="replace")
+    return violations_in_sources(sources, diff, touched)
+
+
+def pr_violations(repo, base, head="HEAD"):
+    revision_range, head_commit, _ = pr_java_diff(repo, base, head)
+    diff = git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames",
+               "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", revision_range, "--", "*.java")
+    touched = added_lines(diff)
+    sources = {path: git(repo, "show", f"{head_commit}:{path}") for path in touched}
+    return violations_in_sources(sources, diff, touched)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--base", help="Check committed Java changes from the merge base with this ref.")
+    parser.add_argument("--head", default="HEAD", help="With --base, check this commit instead of HEAD.")
     args = parser.parse_args()
     repo = args.repo.resolve()
-    diff = git(repo, "diff", "HEAD", "--unified=3")
-    untracked = git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", "*.java").split("\0")
-    found = violations(repo, diff, untracked)
+    if args.base is not None:
+        found = pr_violations(repo, args.base, args.head)
+    else:
+        diff = git(repo, "diff", "HEAD", "--unified=3")
+        untracked = git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", "*.java").split("\0")
+        found = violations(repo, diff, untracked)
     if found:
         print("\n".join(found), file=sys.stderr)
         return 1

@@ -13,9 +13,11 @@ JAVA_TOKEN = re.compile(
     r"|'(?:\\.|[^'\\\r\n])*'|[A-Za-z_$][\w$]*|\S"
 )
 MESSAGE_PREFIX = re.compile(r"(?:\[[^\]\r\n]*\]|\\[nrtfs]|[^A-Za-z\\])*")
+TAG_PREFIX = re.compile(r"(?:[ \t]*\[[^\]\r\n]*\][ \t]*)*")
 BRACKET_LABEL = re.compile(r'"(?:[ \t]*\[[^\]\r\n]+\])+[ \t]*"')
 ENGLISH_WORD = re.compile(r"[a-z][A-Za-z0-9_]*")
 EXCEPTION_PROSE = re.compile(r"[a-z][A-Za-z0-9]*[ \t]+[A-Za-z]")
+EXCEPTION_TYPE = re.compile(r"[A-Z][A-Za-z0-9_$]*(?:Exception|Error)\Z")
 LOG_LEVELS = {"trace", "debug", "info", "warn", "error"}
 
 
@@ -43,6 +45,38 @@ def log_message(tokens, start, scopes, label_literals):
 
     if following == [","] and re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
         return message_literal(tokens, start + 2)
+    return None
+
+
+def throw_argument_start(tokens, index):
+    """Return the token index of the first constructor argument for `throw new *Exception(...)`."""
+    if tokens[index:index + 2] != ["throw", "new"]:
+        return None
+    cursor = index + 2
+    if cursor >= len(tokens):
+        return None
+    last_name = tokens[cursor]
+    cursor += 1
+    while cursor + 1 < len(tokens) and tokens[cursor] == ".":
+        last_name = tokens[cursor + 1]
+        cursor += 2
+    if not EXCEPTION_TYPE.fullmatch(last_name):
+        return None
+    if cursor < len(tokens) and tokens[cursor] == "(":
+        return cursor + 1
+    return None
+
+
+def exception_message(tokens, start, scopes, label_literals):
+    literal = log_message(tokens, start, scopes, label_literals)
+    if literal is not None:
+        return literal
+    # Support constructors like `new ErrorMessageException(ConsoleErrorCode.FOO, "lowercase message")`
+    cursor = start
+    while cursor < len(tokens) and tokens[cursor] not in {",", ")", ";"}:
+        cursor += 1
+    if cursor + 1 < len(tokens) and tokens[cursor] == ",":
+        return log_message(tokens, cursor + 1, scopes, label_literals)
     return None
 
 
@@ -74,10 +108,11 @@ def lowercase_initials(source):
         elif (token.lower() in {"log", "logger"} and index + 3 < len(tokens)
               and tokens[index + 1] == "." and tokens[index + 2] in LOG_LEVELS and tokens[index + 3] == "("):
             literal = log_message(tokens, index + 4, scopes, label_literals)
-        elif (tokens[index:index + 4] == ["throw", "new", "RuntimeException", "("]
-              and index + 4 < len(tokens) and tokens[index + 4].startswith('"')):
-            literal = index + 4
-            kind = "exception"
+        elif token == "throw":
+            arg_start = throw_argument_start(tokens, index)
+            if arg_start is not None:
+                literal = exception_message(tokens, arg_start, scopes, label_literals)
+                kind = "exception"
 
         if literal is None:
             continue
@@ -85,7 +120,9 @@ def lowercase_initials(source):
         quote_width = 3 if message.startswith('"""') else 1
         body = message[quote_width:-quote_width]
         if kind == "exception":
-            initial = len(body) - len(body.lstrip())
+            initial = TAG_PREFIX.match(body).end()
+            while initial < len(body) and body[initial].isspace():
+                initial += 1
             if not EXCEPTION_PROSE.match(body, initial):
                 continue
         else:
@@ -132,7 +169,7 @@ def added_exception_lines(repo, paths, commit, working_tree):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Check Java log and direct RuntimeException message initials.")
+    parser = argparse.ArgumentParser(description="Check Java log and exception message initials.")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     revisions = parser.add_mutually_exclusive_group()
     revisions.add_argument("--commit", help="Check the Java files changed by this commit as stored in that commit.")
