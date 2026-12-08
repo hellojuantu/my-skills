@@ -1,6 +1,6 @@
 # Index of the original pstack sub-skills
 
-The sibling `pstack/` directory keeps Lauren Tan's pstack 0.15.43. The entry points are the [README](../../pstack/README.md), [poteto-mode](../../pstack/skills/poteto-mode/SKILL.md), and the [guide](../../pstack/docs/guide/README.md). The list below is generated from the paths in pstack.
+The sibling `pstack/` directory keeps Lauren Tan's pstack 0.15.51. The entry points are the [README](../../pstack/README.md), [poteto-mode](../../pstack/skills/poteto-mode/SKILL.md), and the [guide](../../pstack/docs/guide/README.md). The list below is generated from the paths in pstack.
 
 Pick the original entry for the task. pstack includes the original adapter material for Cursor and for Claude. Where a capability belongs to one framework, choose it for the environment you are in. When you install, deploy, run agents in parallel, commit, or merge, follow the permission this task already has.
 

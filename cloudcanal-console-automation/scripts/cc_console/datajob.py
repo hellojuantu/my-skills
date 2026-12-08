@@ -1439,8 +1439,26 @@ def generate_migration_tip_cmd(args, client):
     return 0
 
 
+def needs_first_activation(job):
+    if job.get("fsmActive"):
+        return False
+
+    build = next((task for task in job.get("dataTasks") or [] if task.get("dataTaskType") == "BUILD_STRUCT"), None)
+    if build and build.get("dataTaskStatus") != "COMPLETE":
+        return False
+
+    return job.get("dataTaskState") == "INIT" or job.get("currTaskStatus") in ("INIT", "UNKNOWN")
+
+
 def start_datajob_cmd(args, client):
-    operate_job(client, "start", args.job_id, getattr(args, "job_name", None), getattr(args, "dry_run", False))
+    job = query_job(client, parse_int(args.job_id, "jobId"))
+    if needs_first_activation(job):
+        raise ValueError(
+            "Job " + str(args.job_id) + " has never been activated (fsmActive=false, INIT); "
+            "run continue-job for the first FSM activation, then use start-job to resume after a stop"
+        )
+
+    operate_job(client, "start", args.job_id, getattr(args, "job_name", None) or job_name(job), getattr(args, "dry_run", False))
     return 0
 
 

@@ -1,6 +1,6 @@
 # Connect pstack to Codex and Claude
 
-pstack v0.15.43 was written by Lauren Tan. The sibling `pstack/` directory keeps the original text, the scripts, and the [MIT license](../../pstack/LICENSE), with each file left as it is.
+pstack v0.15.51 was written by Lauren Tan. The sibling `pstack/` directory keeps the original text, the scripts, and the [MIT license](../../pstack/LICENSE), with each file left as it is.
 
 Pick a sub-skill from the [index](pstack-index.md) first. The flow follows [poteto-mode](../../pstack/skills/poteto-mode/SKILL.md). This page covers only how this install connects.
 
