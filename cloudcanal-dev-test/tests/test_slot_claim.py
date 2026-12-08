@@ -19,6 +19,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "slot_claim.py"
 
 def configured_mini_host():
     path = SCRIPT.parents[1] / "skills" / "cc-setup" / "mini.env"
+    if not path.is_file():
+        return ""
     for raw in path.read_text(encoding="utf-8").splitlines():
         key, sep, value = raw.strip().partition("=")
         if sep and key == "MINI_HOSTNAME":
