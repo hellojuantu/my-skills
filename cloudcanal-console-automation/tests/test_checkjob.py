@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import call, patch
 
 from test_auth import run_cli
+from cc_console.checkjob import check_job_running, check_job_waiting_start
 from cc_console.client import ConsoleClient
 from cc_console.datajob import QUERY_JOB_PATH, REPLAY_JOB_PATH
 
@@ -62,3 +63,17 @@ class CheckJobCommandsTest(unittest.TestCase):
                     self.assertEqual(result["replayResults"][index], {"path": REPLAY_JOB_PATH, "payload": replay})
                 self.assertEqual([7, 8], [job["jobId"] for job in result["children"]])
                 self.assertTrue(result["ok"])
+
+    def test_running_current_phase_is_not_masked_by_downstream_wait_start(self):
+        job = {
+            "dataJobId": 42,
+            "fsmActive": True,
+            "dataTaskState": "FULL",
+            "currTaskStatus": "RUNNING",
+            "dataTasks": [
+                {"dataTaskId": 1, "dataTaskType": "FULL", "dataTaskStatus": "RUNNING"},
+                {"dataTaskId": 2, "dataTaskType": "INCREMENT", "dataTaskStatus": "WAIT_START"},
+            ],
+        }
+        self.assertTrue(check_job_running(job))
+        self.assertFalse(check_job_waiting_start(job))

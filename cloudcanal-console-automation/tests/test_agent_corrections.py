@@ -40,6 +40,20 @@ class ConsoleFieldAliasCheck(unittest.TestCase):
         self.assertIn("fsmID", result.stderr)
         self.assertIn("fsmID, fsmId, fsm_id", result.stderr)
 
+    def test_snake_case_and_misnamed_job_status_fields_fail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sample = Path(directory) / "readiness.py"
+            sample.write_text(
+                "def read_status(job):\n"
+                "    return job.get('curr_task_status') or job.get('data_task_state') or job.get('life_cycle_state')\n",
+                encoding="utf-8",
+            )
+            result = run_check(ALIAS_CHECK, sample)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("curr_task_status", result.stderr)
+        self.assertIn("data_task_state", result.stderr)
+        self.assertIn("life_cycle_state", result.stderr)
+
 
 class InventedGateCheck(unittest.TestCase):
     def test_current_commands_have_no_invented_gate(self):

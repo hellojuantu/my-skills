@@ -444,6 +444,41 @@ public class DocDemo {
             self.assertIn("canal-format preview (codeformat.xml [canal-format])", res.stdout)
             self.assertIn("Format changed code with project codeformat.xml [canal-format]", res.stdout)
 
+    def test_error_log_unification_and_slf4j_argument_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_repo(Path(tmp))
+            write_and_commit(repo, "README.md", "init\n", "init")
+            rel = "mod/src/main/java/com/example/LogDemo.java"
+            bad = (
+                "package com.example;\n\n"
+                "public class LogDemo {\n\n"
+                "    void run(Exception e) {\n"
+                '        log.error("De-replay flag clean failed", e);\n'
+                '        log.error("De-replay flag clean failed.msg:{}", e, ExceptionUtils.getRootCauseMessage(e));\n'
+                "    }\n"
+                "}\n"
+            )
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(bad, encoding="utf-8")
+            res = run_format(repo)
+            self.assertEqual(1, res.returncode, res.stdout + res.stderr)
+            self.assertIn("Error log format failed", res.stdout)
+            self.assertIn('Unify exception error log to log.error("De-replay flag clean failed.msg:{}"', res.stdout)
+            self.assertIn("Put ExceptionUtils.getRootCauseMessage(e) before e in log.error", res.stdout)
+
+            good = (
+                "package com.example;\n\n"
+                "public class LogDemo {\n\n"
+                "    void run(Exception e) {\n"
+                '        log.error("De-replay flag clean failed.msg:{}", ExceptionUtils.getRootCauseMessage(e), e);\n'
+                "    }\n"
+                "}\n"
+            )
+            (repo / rel).write_text(good, encoding="utf-8")
+            res_ok = run_format(repo)
+            self.assertIn("Error log format passed", res_ok.stdout)
+            self.assertEqual(0, res_ok.returncode, res_ok.stdout + res_ok.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

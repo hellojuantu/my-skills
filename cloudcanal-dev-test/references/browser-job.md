@@ -1,6 +1,6 @@
 # Collect Console page evidence
 
-Default acceptance is [API acceptance](api-job.md). Use the page steps below only when the user explicitly asks to use the page. The stop, readback, and Worker snapshot sections apply to both paths.
+Default acceptance is Console API automation (`check_console_jobs.py api-job` + native target read-back, see [cloudcanal-dev-test](../SKILL.md)). Use the page steps below only when the user explicitly asks to use the page. The stop, readback, and Worker snapshot sections apply to both paths.
 
 ## When the user asks for the page
 
@@ -18,7 +18,7 @@ Review settings, full/incremental state, native target read-back, and CHECK coun
 
 ## Stop a new incremental acceptance job
 
-After native read-back and the last incremental check (or after saving failure evidence), stop any incremental job created and started this round unless the user asks to keep it running. Use `stop-job` in [cc-job-operations](../../cloudcanal-console-automation/skills/cc-job-operations/SKILL.md#lifecycle) (or click Stop on the page when page mode was requested).
+After native read-back and the last incremental check (or after saving failure evidence), stop any incremental job created and started this round unless the user asks to keep it running. Use `stop-job` in [Console automation](../../cloudcanal-console-automation/SKILL.md#lifecycle) (or click Stop on the page when page mode was requested).
 
 Query until `fsmActive=false` and every `INCREMENT` subtask is `STOP`, save `stopped-query.json` (`requestUrl`, `data.{dataJobId,fsmActive,dataTasks}`), and verify:
 
