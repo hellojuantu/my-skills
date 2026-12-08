@@ -137,6 +137,84 @@ def message_finding(path, line, word, kind):
     return f"{path}:{line}: Start the {kind} message with '{word[0].upper() + word[1:]}' instead of '{word}'."
 
 
+def split_call_arguments(tokens, open_paren):
+    """Split top-level call arguments starting at '(' and return (args_list, close_paren) or (None, None)."""
+    args = []
+    current = []
+    depth = 0
+    for index in range(open_paren + 1, len(tokens)):
+        token = tokens[index]
+        if token in ("(", "[", "{"):
+            depth += 1
+            current.append(token)
+        elif token in (")", "]", "}"):
+            if depth == 0 and token == ")":
+                if current:
+                    args.append(current)
+                return args, index
+            depth -= 1
+            current.append(token)
+        elif token == "," and depth == 0:
+            args.append(current)
+            current = []
+        else:
+            current.append(token)
+    return None, None
+
+
+EXCEPTION_VAR = re.compile(r"^(?:e|ex|err|error|t|th|throwable|exception|[a-z][A-Za-z0-9]*(?:Exception|Error|Throwable))$")
+ROOT_CAUSE_CALL = {"getRootCauseMessage", "getRootedCause"}
+
+
+def error_log_style_violations(source):
+    """Flag bare log.error("...", e) and reversed SLF4J log.error("...msg:{}", e, ExceptionUtils.getRootCauseMessage(e))."""
+    matches = [match for match in JAVA_TOKEN.finditer(source) if not match[0].startswith(("//", "/*"))]
+    tokens = [match[0] for match in matches]
+    findings = []
+    for index, token in enumerate(tokens):
+        if not (
+            token.lower() in {"log", "logger"}
+            and index + 3 < len(tokens)
+            and tokens[index + 1] == "."
+            and tokens[index + 2] == "error"
+            and tokens[index + 3] == "("
+        ):
+            continue
+        args, _ = split_call_arguments(tokens, index + 3)
+        if not args or len(args) < 2:
+            continue
+        first = args[0]
+        if len(first) != 1 or not first[0].startswith('"'):
+            continue
+        fmt = first[0][1:-1]
+        offset = matches[index].start()
+        placeholders = fmt.count("{}")
+
+        # Case 1: Reversed SLF4J order — Throwable before getRootCauseMessage(e), which drops the stack trace!
+        if len(args) == 3 and placeholders == 1:
+            second_is_exc = len(args[1]) == 1 and EXCEPTION_VAR.fullmatch(args[1][0]) is not None
+            third_has_root_cause = any(tok in ROOT_CAUSE_CALL for tok in args[2])
+            if second_is_exc and third_has_root_cause:
+                exc_name = args[1][0]
+                findings.append((
+                    offset,
+                    f"Put ExceptionUtils.getRootCauseMessage({exc_name}) before {exc_name} in log.error so '{{}}' formats the message and {exc_name} logs the stack trace.",
+                ))
+                continue
+
+        # Case 2: Bare log.error("plain message", e) without {} placeholder -> unify to .msg:{} + getRootCauseMessage(e), e
+        if len(args) == 2 and placeholders == 0:
+            second_is_exc = len(args[1]) == 1 and EXCEPTION_VAR.fullmatch(args[1][0]) is not None
+            if second_is_exc:
+                exc_name = args[1][0]
+                base = fmt.rstrip(".")
+                findings.append((
+                    offset,
+                    f'Unify exception error log to log.error("{base}.msg:{{}}", ExceptionUtils.getRootCauseMessage({exc_name}), {exc_name}).',
+                ))
+    return findings
+
+
 def git(repo, *args):
     return subprocess.check_output(["git", *args], cwd=repo).decode("utf-8")
 

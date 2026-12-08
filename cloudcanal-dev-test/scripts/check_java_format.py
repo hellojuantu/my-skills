@@ -8,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from check_java_call_wrap import git, java_diff_lines, pr_java_diff, pr_violations
-from check_java_log_initials import lowercase_initials, message_finding
+from check_java_log_initials import error_log_style_violations, lowercase_initials, message_finding
 from check_java_qualifier_wrap import report_qualifier_wraps
 
 
@@ -61,6 +61,17 @@ def pr_message_findings(sources, additions):
             line = source.count("\n", 0, offset) + 1
             if line in additions[path]:
                 yield message_finding(path, line, word, kind)
+
+
+def error_log_findings(sources, additions):
+    for path, source in sources.items():
+        if not is_main_java(path) or path not in additions:
+            continue
+        changed = additions[path]
+        for offset, detail in error_log_style_violations(source):
+            line = source.count("\n", 0, offset) + 1
+            if line in changed:
+                yield f"{path}:{line}: {detail}"
 
 
 def java_layout(sources):
@@ -344,6 +355,7 @@ def check_pr_format(repo, base, head):
 
     messages = list(pr_message_findings(sources, additions))
     msg_failed = report_findings("Log and exception initials", messages)
+    err_logs = report_findings("Error log format", list(error_log_findings(sources, additions)))
 
     before_sources = git_show_map(repo, base_commit, changed_paths)
     layout = list(layout_findings(sources, additions, deleted_gaps, before_sources=before_sources, pr_mode=True))
@@ -351,7 +363,7 @@ def check_pr_format(repo, base, head):
 
     parameters = check_parameters(repo, ["--between", base_commit, head_commit], additions, deleted_gaps)
     preview = report_qualifier_wraps(repo, changed_paths, additions=additions, sources=sources, require_tool=False)
-    return int(whitespace or wrapping or msg_failed or layout_failed or parameters or preview)
+    return int(whitespace or wrapping or msg_failed or err_logs or layout_failed or parameters or preview)
 
 
 def worktree_diff_state(repo, files):
@@ -401,6 +413,7 @@ def main():
 
     try:
         sources, additions, deleted_gaps = worktree_diff_state(repo, files)
+        err_logs = report_findings("Error log format", list(error_log_findings(sources, additions)))
         before_sources = git_show_map(repo, "HEAD", sorted(sources))
         layout = list(layout_findings(sources, additions, deleted_gaps, before_sources=before_sources))
         layout_failed = report_layout_sections(layout)
@@ -410,7 +423,7 @@ def main():
         return 2
 
     preview = report_qualifier_wraps(repo, files, additions=additions)
-    return int(whitespace or wrapping or messages or layout_failed or parameters or preview)
+    return int(whitespace or wrapping or messages or err_logs or layout_failed or parameters or preview)
 
 
 if __name__ == "__main__":

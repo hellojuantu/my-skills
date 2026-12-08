@@ -21,7 +21,7 @@ Record planned replacements and rollback scope in the [Mini CHECK report](../../
    `python3 scripts/check_console_jobs.py idle --origin "$CONSOLE_ORIGIN" --worker "$WORKER" --not-before "$IDLE_CHECK_UTC" page-1.json ... [--job previous-job.json]`
    Switch to an idle slot or finish evidence if busy or incomplete.
 3. **Replace & restart**: Update claim phase first: `slot_claim.py update <slot> --claim-id "$CLAIM_ID" --phase deploying`. Use `apply-release-01.py` only for slot 01's empty first release; otherwise use `jar-volume.sh` (or the slot's verified release entry). Stop only the services mounting the replaced JARs (full release usually includes Console and Sidecar), preserve ARM64 images and persistent volumes, then restart.
-4. **Verify**: Read back replaced JAR hashes, confirm Console API + Worker `ONLINE` + Prometheus scrape + plugin version from startup logs/process. Run [CloudCanal slot connection check](../../datasource-lab/SKILL.md#cloudcanal-slot-connection-check) for datasource/driver changes and [API acceptance](api-job.md) for sync/write/CHECK changes. Roll back and re-verify on failure.
+4. **Verify**: Read back replaced JAR hashes, confirm Console API + Worker `ONLINE` + Prometheus scrape + plugin version from startup logs/process. Run [CloudCanal slot connection check](../../datasource-lab/SKILL.md#cloudcanal-slot-connection-check) for datasource/driver changes and Console API acceptance (`check_console_jobs.py api-job` + native target read-back, see [cloudcanal-dev-test](../SKILL.md)) for sync/write/CHECK changes. Roll back and re-verify on failure.
 
 ## Release and handoff
 

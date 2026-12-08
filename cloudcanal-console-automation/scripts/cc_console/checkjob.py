@@ -93,13 +93,31 @@ def summarize_check_job(job):
     }
 
 
+def active_phase_task(job):
+    state = job.get("dataTaskState")
+    if not state:
+        return None
+    return tasks_by_type(job).get(state)
+
+
 def check_job_running(job):
     if job.get("currTaskStatus") == "RUNNING":
         return True
+    active = active_phase_task(job)
+    if active is not None:
+        return active.get("dataTaskStatus") == "RUNNING"
     return any(task.get("dataTaskStatus") == "RUNNING" for task in job.get("dataTasks") or [])
 
 
 def check_job_waiting_start(job):
+    if job.get("currTaskStatus") == "RUNNING":
+        return False
+    active = active_phase_task(job)
+    if active is not None:
+        if active.get("dataTaskStatus") == "RUNNING":
+            return False
+        if active.get("dataTaskStatus") == "WAIT_START":
+            return True
     if job.get("currTaskStatus") == "WAIT_START":
         return True
     return any(task.get("dataTaskStatus") == "WAIT_START" for task in job.get("dataTasks") or [])
