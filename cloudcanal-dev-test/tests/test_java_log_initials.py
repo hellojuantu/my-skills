@@ -74,10 +74,21 @@ class JavaLogInitialsTest(unittest.TestCase):
         throw new RuntimeException("cluster_enabled");
         throw new RuntimeException("-err" + message);
         throw new RuntimeException(message);
-        throw new IllegalArgumentException("another exception type");
+        throw new IllegalArgumentException("cluster_enabled");
     }
 }''')
         self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_checks_other_exception_types_and_local_msg(self):
+        result = self.check('''class Example {
+    void run(String type) {
+        throw new IllegalArgumentException("unsupported date class type: " + type);
+    }
+}''')
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual(result.stdout.splitlines(), [
+            "Example.java:3: Start the exception message with 'Unsupported' instead of 'unsupported'.",
+        ])
 
     def test_checks_added_exception_lines_and_preserves_old_ones_in_git_modes(self):
         with TemporaryDirectory() as directory:

@@ -1,0 +1,449 @@
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+FORMAT_SCRIPT = SCRIPTS / "check_java_format.py"
+LOG_INITIALS_SCRIPT = SCRIPTS / "check_java_log_initials.py"
+CALL_WRAP_SCRIPT = SCRIPTS / "check_java_call_wrap.py"
+
+
+def git(repo, *args):
+    subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def init_repo(root):
+    git(root, "init", "-b", "main")
+    git(root, "config", "user.name", "Test")
+    git(root, "config", "user.email", "test@example.com")
+    return root
+
+
+def write_and_commit(repo, rel_path, content, message="commit"):
+    target = repo / rel_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    git(repo, "add", rel_path)
+    git(repo, "commit", "-m", message)
+
+
+def run_format(repo, *args):
+    return subprocess.run(
+        [sys.executable, str(FORMAT_SCRIPT), "--repo", str(repo), *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+class CcJavaFormatTests(unittest.TestCase):
+    def test_clean_production_class_passes_worktree_and_pr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_repo(Path(tmp))
+            write_and_commit(repo, "README.md", "init\n", "init")
+            rel = "mod/src/main/java/com/example/CleanDemo.java"
+            source = """package com.example;
+
+import static java.util.Collections.emptyList;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.example.other.Helper;
+
+import jakarta.annotation.Resource;
+import lombok.Getter;
+
+public class CleanDemo {
+
+    private static final Logger log = LoggerFactory.getLogger(CleanDemo.class);
+
+    private static final int    MAX = 10;
+
+    @Resource
+    private Helper              helper;
+
+    @Getter
+    private final List<String>  items = new ArrayList<>();
+
+    public record Entry(String key, int value) {
+
+        private static final int ZERO = 0;
+
+        private static final int ONE  = 1;
+    }
+
+    public enum Status {
+        OK,
+        FAILED;
+
+        private int code;
+
+        private String label;
+    }
+
+    public List<String> process(String input, boolean enabled) throws IOException {
+        if (input == null) {
+            throw new IllegalArgumentException("Input must not be null.");
+        }
+
+        if (!enabled) {
+            return emptyList();
+        }
+
+        List<String> out = new ArrayList<>();
+        try {
+            out.add(helper.format( //
+                    input, //
+                    String.valueOf(MAX) //
+            ));
+        } catch (RuntimeException ignore) {
+            // ignore it
+        }
+
+        for (String item : out) {
+            if (item.isEmpty()) {
+                continue;
+            }
+
+            log.info("Processed item: {}", item);
+        }
+
+        if (out.isEmpty()) {
+            log.warn("No items produced.");
+        }
+
+        return out;
+    }
+
+    public static void main(String[] args) {
+        System.out.println("CLI ok");
+    }
+}
+"""
+            target = repo / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source, encoding="utf-8")
+
+            res_wt = run_format(repo)
+            self.assertEqual(0, res_wt.returncode, res_wt.stdout + res_wt.stderr)
+
+            git(repo, "add", rel)
+            git(repo, "commit", "-m", "add clean demo")
+            res_pr = run_format(repo, "--base", "HEAD~1", "--head", "HEAD")
+            self.assertEqual(0, res_pr.returncode, res_pr.stdout + res_pr.stderr)
+
+    def test_catches_all_new_lint_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_repo(Path(tmp))
+            write_and_commit(repo, "README.md", "init\n", "init")
+            rel = "mod/src/main/java/com/example/BadDemo.java"
+            source = """package com.example;
+
+import com.example.Alpha;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import lombok.SneakyThrows;
+
+public class BadDemo {
+
+    private int a;
+    private int b;
+
+    @SneakyThrows
+    private void handle(String input, int unusedParam) {
+        var list = new ArrayList<String>();
+        List<String> explicit = new ArrayList<String>();
+        if (input == null)
+            throw new IllegalArgumentException("missing input value");
+        if (input.isEmpty()) {
+            throw new IllegalStateException("empty input value");
+        }
+        for (String s : explicit)
+            System.out.println(s);
+        try {
+            Alpha.run(input);
+        } catch (Exception e) {
+        }
+        String msg = "failed to finish job";
+        throw new IllegalStateException(msg);
+    }
+}
+"""
+            target = repo / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source, encoding="utf-8")
+
+            res = run_format(repo)
+            self.assertEqual(1, res.returncode, res.stdout)
+            out = res.stdout
+            self.assertIn("Add braces around this if body.", out)
+            self.assertIn("Add braces around this for body.", out)
+            self.assertIn("Insert a blank line before this field.", out)
+            self.assertIn("separate it from the preceding early-exit if block", out)
+            self.assertIn("separate it from the preceding try block", out)
+            self.assertIn("Replace 'var' with the explicit type for local 'list'.", out)
+            self.assertIn("Remove @SneakyThrows.", out)
+            self.assertIn("empty catch block", out)
+            self.assertIn("diamond operator '<>'", out)
+            self.assertIn("Replace 'System.out.println' with the logger", out)
+            self.assertIn("Remove unused import 'java.util.Map'.", out)
+            self.assertIn("canonical group order", out)
+            self.assertIn("Start the exception message with 'Missing'", out)
+            self.assertIn("Start the exception message with 'Empty'", out)
+            self.assertIn("Start the exception message with 'Failed'", out)
+            self.assertIn("remove unused parameter 'unusedParam'", out)
+
+            git(repo, "add", rel)
+            git(repo, "commit", "-m", "bad demo")
+            res_pr = run_format(repo, "--base", "HEAD~1", "--head", "HEAD")
+            self.assertEqual(1, res_pr.returncode, res_pr.stdout)
+            self.assertIn("remove unused parameter 'unusedParam'", res_pr.stdout)
+
+    def test_preserves_legacy_tight_fields_and_catches_newly_orphaned_import(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_repo(Path(tmp))
+            rel = "mod/src/main/java/com/example/Legacy.java"
+            before = """package com.example;
+
+import java.util.List;
+import java.util.Map;
+
+public class Legacy {
+
+    private int a;
+    private int b;
+
+    public int count(List<String> xs, Map<String, String> m) {
+        return xs.size() + m.size();
+    }
+}
+"""
+            write_and_commit(repo, rel, before, "legacy")
+
+            # Re-align legacy fields a/b (still tight, unchanged pair) AND delete Map usage so import Map becomes unused
+            after = """package com.example;
+
+import java.util.List;
+import java.util.Map;
+
+public class Legacy {
+
+    private int    a;
+    private int    b;
+
+    private String c;
+
+    public int count(List<String> xs) {
+        return xs.size();
+    }
+}
+"""
+            (repo / rel).write_text(after, encoding="utf-8")
+            res = run_format(repo)
+            self.assertEqual(1, res.returncode, res.stdout)
+            self.assertIn("Field spacing passed", res.stdout)
+            self.assertIn("Remove unused import 'java.util.Map'.", res.stdout)
+
+    def test_var_allowed_in_tests_and_jakarta_allowed_in_javax_slot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_repo(Path(tmp))
+            write_and_commit(repo, "README.md", "init\n", "init")
+            rel = "mod/src/test/java/com/example/SampleTest.java"
+            source = """package com.example;
+
+import java.util.List;
+
+import jakarta.annotation.Resource;
+
+import org.junit.Assert;
+
+import com.example.Foo;
+
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
+public class SampleTest {
+
+    @Resource
+    private Foo foo;
+    private int count;
+
+    public void testSomething() {
+        var items = List.of("a", "b");
+        System.out.println(items);
+        Assert.assertEquals(2, items.size());
+    }
+}
+"""
+            target = repo / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source, encoding="utf-8")
+            res = run_format(repo)
+            self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+
+    def test_wrapped_call_chained_and_nested_closings_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_repo(Path(tmp))
+            write_and_commit(repo, "README.md", "init\n", "init")
+            rel = "mod/src/main/java/com/example/WrapDemo.java"
+            source = """package com.example;
+
+public class WrapDemo {
+
+    public String build(String a, String b, String c) {
+        String outer = join( //
+                a, //
+                inner( //
+                        b, //
+                        c //
+                ), //
+                "end" //
+        ); //
+
+        return wrap( //
+                outer, //
+                a //
+        ) //
+            .trim();
+    }
+
+    private String join(String a, String b, String c) {
+        return a + b + c;
+    }
+
+    private String inner(String a, String b) {
+        return a + b;
+    }
+
+    private String wrap(String a, String b) {
+        return a + b;
+    }
+}
+"""
+            target = repo / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source, encoding="utf-8")
+            res = run_format(repo)
+            self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+
+    def test_javadoc_referenced_import_is_not_flagged_unused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_repo(Path(tmp))
+            write_and_commit(repo, "README.md", "init\n", "init")
+            rel = "mod/src/main/java/com/example/DocDemo.java"
+            source = """package com.example;
+
+import java.io.IOException;
+
+/**
+ * Throws {@link IOException} in subclasses.
+ */
+public class DocDemo {
+}
+"""
+            target = repo / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source, encoding="utf-8")
+            res = run_format(repo)
+            self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+
+    def test_resolves_project_local_formatter_profile_first(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import check_java_qualifier_wrap as cjqw
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            parent_cfg = workspace / "workspace-format.xml"
+            parent_cfg.write_text("<profiles/>", encoding="utf-8")
+            (workspace / ".idea").mkdir()
+            (workspace / ".idea/eclipseCodeFormatter.xml").write_text(
+                '<project><component name="EclipseCodeFormatterProjectSettings">'
+                '<option name="projectSpecificProfile"><ProjectSpecificProfile>'
+                '<option name="pathToConfigFileJava" value="$PROJECT_DIR$/workspace-format.xml" />'
+                '<option name="selectedJavaProfile" value="ws-profile" />'
+                '</ProjectSpecificProfile></option></component></project>',
+                encoding="utf-8",
+            )
+
+            repo_a = workspace / "repo-a"
+            repo_a.mkdir()
+            # Falls back to parent workspace config when repo has none.
+            resolved_a = cjqw.resolve_formatter_config(repo_a)
+            self.assertEqual((parent_cfg.resolve(), "ws-profile"), resolved_a)
+
+            # Repo-local codeformat.xml overrides parent workspace config.
+            local_xml = repo_a / "codeformat.xml"
+            local_xml.write_text("<profiles/>", encoding="utf-8")
+            resolved_local = cjqw.resolve_formatter_config(repo_a)
+            self.assertEqual((local_xml.resolve(), "canal-format"), resolved_local)
+
+            # Repo-local .idea/eclipseCodeFormatter.xml overrides repo-local codeformat.xml.
+            custom_xml = repo_a / "config/custom-format.xml"
+            custom_xml.parent.mkdir()
+            custom_xml.write_text("<profiles/>", encoding="utf-8")
+            (repo_a / ".idea").mkdir()
+            (repo_a / ".idea/eclipseCodeFormatter.xml").write_text(
+                '<project><component name="EclipseCodeFormatterProjectSettings">'
+                '<option name="projectSpecificProfile"><ProjectSpecificProfile>'
+                '<option name="pathToConfigFileJava" value="$PROJECT_DIR$/config/custom-format.xml" />'
+                '<option name="selectedJavaProfile" value="custom-profile" />'
+                '</ProjectSpecificProfile></option></component></project>',
+                encoding="utf-8",
+            )
+            resolved_idea = cjqw.resolve_formatter_config(repo_a)
+            self.assertEqual((custom_xml.resolve(), "custom-profile"), resolved_idea)
+
+    def test_project_codeformat_flags_changed_line_format_drift_only(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import check_java_qualifier_wrap as cjqw
+
+        jar = cjqw.eclipse_jar()
+        if jar is None or not jar.is_file():
+            self.skipTest("IntelliJ Eclipse Formatter jar not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_repo(Path(tmp))
+            (repo / "codeformat.xml").write_text(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<profiles version="12"><profile kind="CodeFormatterProfile" name="canal-format" version="12">\n'
+                '<setting id="org.eclipse.jdt.core.formatter.insert_space_before_opening_paren_in_if" value="insert"/>\n'
+                '<setting id="org.eclipse.jdt.core.formatter.insert_space_before_opening_brace_in_block" value="insert"/>\n'
+                '<setting id="org.eclipse.jdt.core.formatter.tabulation.char" value="space"/>\n'
+                '<setting id="org.eclipse.jdt.core.formatter.tabulation.size" value="4"/>\n'
+                '</profile></profiles>\n',
+                encoding="utf-8",
+            )
+            rel = "mod/src/main/java/com/example/DriftDemo.java"
+            write_and_commit(
+                repo,
+                rel,
+                "package com.example;\n\npublic class DriftDemo {\n\n    public int run(int x) {\n        return x;\n    }\n}\n",
+                "init",
+            )
+            (repo / rel).write_text(
+                "package com.example;\n\npublic class DriftDemo {\n\n    public int run(int x) {\n        if(x > 0){\n            return x;\n        }\n\n        return 0;\n    }\n}\n",
+                encoding="utf-8",
+            )
+            res = run_format(repo)
+            self.assertEqual(1, res.returncode, res.stdout + res.stderr)
+            self.assertIn("canal-format preview (codeformat.xml [canal-format])", res.stdout)
+            self.assertIn("Format changed code with project codeformat.xml [canal-format]", res.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
