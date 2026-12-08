@@ -70,6 +70,23 @@ class JavaCallWrapTest(unittest.TestCase):
         result = self.check(GOOD_CALL)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_requires_named_boolean_in_wrapped_redis_metadata_call(self):
+        inline = """\
+            return metaService().fetchSrcPos( //
+                    dsInfo.getHost(), //
+                    isSentinel, //
+                    Boolean.TRUE.equals(dsInfo.getRedisDbMapping()) //
+            );
+"""
+        result = self.check(inline)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Name the boolean in a local variable", result.stderr)
+
+        named = "            boolean enableDbMapping = Boolean.TRUE.equals(dsInfo.getRedisDbMapping());\n"
+        named += inline.replace("Boolean.TRUE.equals(dsInfo.getRedisDbMapping()) //", "enableDbMapping //")
+        result = self.check(named)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_rejects_two_redis_arguments_on_one_wrapped_line(self):
         edited = REDIS_JEDIS_CALL.replace(
             "connConfig.isUseTLS(), //\n                            connConfig.getCaCertFileUrl() //",
