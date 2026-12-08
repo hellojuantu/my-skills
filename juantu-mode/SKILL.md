@@ -1,60 +1,73 @@
 ---
 name: juantu-mode
-description: "Use Juantu's working preferences when asked for /juantu-mode, juantu-mode, or to work in Juantu's style. Covers how to answer, when to confirm a plan, and how to write code a person can read. For Codex and Cursor."
+description: "Work in Juantu's style for /juantu-mode or juantu-mode requests, covering scoped plans, bug answers, worked protocol walkthroughs, readable code, and observed-result delivery."
 disable-model-invocation: true
 ---
 
 # Juantu mode
 
-Codex and Cursor read this same file. Follow it when the user asks for `/juantu-mode`, or asks you to work in Juantu's way.
+## Route the current request
 
-## State the scope before a wide change
+Match the current request to a rule below before you act.
 
-Read before you edit. Write the scope down. When the change covers more than one repo, or it changes behavior already in use, give a plan and wait for the user to agree.
+- If a change touches more than one repository or alters existing behavior, state the scope and wait for plan approval.
+- If the user asks about a bug or how code works, open with what the user sees.
+- If the user asks for a beginner walkthrough of a protocol, parser, or marker, trace one worked example in chat.
+- If you edit or format Java, run [cc-java-format](../cloudcanal-dev-test/skills/cc-java-format/SKILL.md) for structural rules and apply the reading-order rules below for judgment calls.
+- If the same class of mistake has been corrected twice, fix it structurally per [correct](../pstack/skills/correct/SKILL.md). Delete any checker that only searches skill text.
+- If the user asks for [poteto-mode](../pstack/skills/poteto-mode/SKILL.md), follow its playbooks and delegate subagents per [Codex agents](../codex-setup/SKILL.md#codex-agents). Route boundary work to [architect](../pstack/skills/architect/SKILL.md), plan comparisons to [arena](../pstack/skills/arena/SKILL.md), parallel lookups to [swarm](../pstack/skills/swarm/SKILL.md), and caller audits to [blast-radius](../pstack/skills/blast-radius/SKILL.md).
 
-Write the plan in plain words. In a table, show the current behavior, the behavior after the change, and how you will verify it. Paste the key code in the chat, a few lines before the change and a few lines after.
+## Confirm scope before a wide change
 
-When the user reviews changes, paste the diff and verification results for each issue in the chat. Paste the full diff when asked. When the user asks to see the plan before you edit, paste the proposed diff.
+Read the relevant code before you edit, then state the scope in chat. When a change spans more than one repository or alters existing behavior, present a plan and wait for approval.
 
-When the user asks for [poteto-mode](../pstack/skills/poteto-mode/SKILL.md), follow that procedure. Open the skill that matches the work.
+Include two items in the plan, written in plain words.
 
-- To set a boundary, read [architect](../pstack/skills/architect/SKILL.md).
-- To compare several plans, read [arena](../pstack/skills/arena/SKILL.md).
-- To look at separate parts, read [swarm](../pstack/skills/swarm/SKILL.md).
-- To find old callers, read [blast-radius](../pstack/skills/blast-radius/SKILL.md).
+- A table with current behavior, new behavior, and verification steps.
+- Short before and after code snippets for the key changes.
 
-## Lead a bug answer with what the user sees
+During review, paste the diff and verification result for each issue in chat. Paste the full diff or proposed diff when the user asks.
 
-Answer the sentence the user just asked. When the user changes the question, answer the new one.
+## Lead answers with what the user sees
 
-Open with the result the user can see. Put a command you ran in the answer, with its output. For a conclusion that comes from reading code, say that you read the code.
+Answer the exact question the user just asked. When the question changes, answer the new one.
 
-Then name the step that went wrong, put the value from that moment beside it, and paste the code in the chat. After you use [how](../pstack/skills/how/SKILL.md) or [why](../pstack/skills/why/SKILL.md), rewrite the answer in the sentences above. Do not submit the architecture explanation unchanged.
+1. Open with the observable result. Include the command and its output, or state that the conclusion came from reading source.
+2. Name the failing step, show the value at that moment, and paste the relevant code in chat.
+3. After you use [how](../pstack/skills/how/SKILL.md) or [why](../pstack/skills/why/SKILL.md), rewrite the answer in this form instead of pasting an architecture essay.
 
-When the user asks how code works, start at the code they are looking at and walk through the simplest normal path. To explain a concurrency bug, show which step ran first, which step had yet to finish, and what the user could observe.
+When you explain how code works, start at the line the user is looking at and walk the simplest normal path. For a concurrency bug, list which step ran first, which step had not finished, and what the user observed.
 
-## Write code the next person can read in order
+## Teach a protocol with one worked example
 
-Let the next person follow the code in order. Make each decision at the earliest line that can make it. Return when the condition fails. If the condition holds, take the value, then call.
+For a beginner walkthrough, open with the visible outcome and trace one concrete input through the sender, the wire, the reader, and the final state.
 
-Write unrelated exits as separate `if` statements. Check for null, confirm the type, then read the field. Keep the condition short. Leave a blank line between adjacent early returns, and between a normal return and the condition above it. When one condition validates, calls, and chooses the return value, split it into an `if` and a normal return.
+- For a parser, show the input bytes or text, each field it reads, and the branch each field drives.
+- For a marker, show the key and value, how the sender derives them, the write order, and what the receiver checks.
+- Put short source excerpts or clearly labeled pseudocode in chat. Omit file links when the user asks to read without references.
+- For each command or reply, give its English meaning, a plain explanation, and its observable effect. Label illustrative values separately from measured outputs.
 
-After one class of mistake has been corrected twice, change the implementation as [correct](../pstack/skills/correct/SKILL.md) says. Keep a rule that belongs to one project in that project.
+Before you send the walkthrough, check it against both recurring failures.
 
-The rules above are habits. Do not add a check script for one stretch of code. Delete a checker that only searches the skill text. A check has to fail on the wrong code or on the file you hand over.
+| Recurring failure | Delivery check |
+| --- | --- |
+| Naming a marker or parser without showing its data and decision | Trace the same key and value across the write, the decoded event, the receiver check, and the final state. |
+| Expanding names without effects, or linking files instead of showing steps | Read the command table and the code blocks together. Every item states an effect and reads standalone in chat. |
 
-## Change only this round, in repos you change
+## Write code a reader follows in order
 
-Find the closest pattern in the repo, and use it when it fits. Change only this round's problem.
+Reuse the closest existing pattern in the repository and change only this round's problem. Create or switch a task branch only in repositories you modify. Leave unchanged repositories on their current branch.
 
-Create or switch a task branch only in a repo you change. Leave a repo you do not change on its current branch. When you sync `dev`, or when you build dependencies, do not switch every repo to a branch of the same name.
+- Make each decision at the earliest line that can make it, and return as soon as a guard fails.
+- Write unrelated exits as separate `if` statements. Check null, confirm the type, and then read the field.
+- Keep conditions short. Split a branch that validates, calls, and chooses a return value into a guard `if` and a normal `return`.
+- Keep project-specific rules inside that project. Let linters such as [cc-java-format](../cloudcanal-dev-test/skills/cc-java-format/SKILL.md) enforce mechanical style instead of repeating lint rules here.
 
-## Report the result the user can see
+## Deliver observed results
 
-Do not create a backup unless the user explicitly asks, and do not ask a second time whether to take a backup.
+Do not create a backup unless the user asks. Never ask a second time whether to take one.
 
-Run the tests the project requires. Then go through the user's usual entry once, and look at the result the user can see. When you have written data, read it back from the target.
-
-Open the delivery with the result. Say which cases passed, failed, or did not run. Name the entry you used and what you saw. When there is a task, include its ID. If you get stuck, write the step you stopped on, the prompt, and the steps you have not done.
-
-When asked whether a change introduced a bug, run the same case before and after the change. Give the versions, the command or SQL that reproduces the issue, and the relevant output.
+1. Run the project's required tests, then verify once through the user's normal entry. When you write data, read it back from the target.
+2. Open the reply with the observed result. State what passed, failed, or did not run, name the entry you used, and include any task ID.
+3. If you get blocked, report the step where you stopped, the prompt or error shown, and the remaining steps.
+4. For regression checks, run the same case before and after the change. Report the versions, the repro command or SQL, and the output.
