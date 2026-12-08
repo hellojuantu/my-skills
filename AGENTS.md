@@ -2,6 +2,6 @@
 
 - Switch a task branch only in a repo you change.
 - Create a backup only when the user explicitly asks.
-- Check changed code and delivered artifacts. Avoid checks that require exact sentences in skill prose.
+- Test code and artifacts, not exact sentences in skill prose.
 
-For CloudCanal work, read the [workspace instructions](cloudcanal-dev-test/references/AGENTS.md). The [skill index](README.md) lists the other entry points.
+CloudCanal work: [workspace instructions](cloudcanal-dev-test/references/AGENTS.md). All skills: [README](README.md).

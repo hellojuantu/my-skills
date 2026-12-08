@@ -1,97 +1,51 @@
 # Connect pstack to Codex and Claude
 
-pstack v0.15.51 was written by Lauren Tan. The sibling `pstack/` directory keeps the original text, the scripts, and the [MIT license](../../pstack/LICENSE), with each file left as it is.
-
-Pick a sub-skill from the [index](pstack-index.md) first. The flow follows [poteto-mode](../../pstack/skills/poteto-mode/SKILL.md). This page covers only how this install connects.
+The sibling `pstack/` directory is Lauren Tan's pstack, kept unchanged under its [MIT license](../../pstack/LICENSE). Start from [poteto-mode](../../pstack/skills/poteto-mode/SKILL.md) or the [README](../../pstack/README.md). This page covers only how this install connects.
 
 ## Workspace rules
 
-The [shared workspace instructions](AGENTS.md) cover agent roles, reverse-merging `dev`, the manual QA note, formatting during edits, Console acceptance, and login handoff. They live in `my-skills` so each workspace can link to the same source.
-
-After [linking the skills](../skills/cc-setup/SKILL.md#link-the-skills), run this command in the root of `cc-all-in-one` on each machine. If an `AGENTS.md` file already exists there, compare it with the shared file and move it aside before creating the link.
+The [shared workspace instructions](AGENTS.md) live in `my-skills` so each workspace links the same file. After [linking the skills](../skills/cc-setup/SKILL.md#link-the-skills), run this in the root of `cc-all-in-one` on each machine. Move an existing `AGENTS.md` aside after comparing it.
 
 ```sh
 ln -s "$HOME/.codex/skills/cloudcanal-dev-test/references/AGENTS.md" AGENTS.md
 ```
 
-Run `git pull --ff-only` in `my-skills` to update the rules through the link.
+When a pstack flow asks for a root cause or an impact judgment, start from a reproduction, a normal control, and the closest existing implementation. Keep the existing entry when the call shape can stay, and put the behavior difference in the layer that owns that meaning. When you verify a protocol such as Binlog, compare `dev` and the current version on the same real sample and record the earliest failing step. A fixture conclusion covers only the steps the fixture reached.
 
-Parallel agents use the `pstack-*.toml` files in `~/.codex/agents/`. When those files are missing, configure them as [Codex agents](../../codex-setup/SKILL.md#codex-agents) describes. After you change machines, confirm that the skill paths in `~/.codex/config.toml` still point at this install.
-
-When an original flow asks you to understand an entry, find a root cause, or judge the impact, start from evidence. Collect a reproduction, a normal control, and the related code. For a protocol, a type conversion, or a cross-layer change, find the closest implementation in the repository. Check its input, its output, and its responsibility. When the call shape can stay, keep the existing entry and put the behavior difference in the layer that owns that meaning. CloudCanal tests run through the Mini test entry.
-
-When the user names who does the work or who reviews it, follow that split. Hand work to Claude with the [English handoff](claude-collaboration.md).
-
-When you verify through a real entry, first write down the result you will look at. For CloudCanal, keep the unit tests and the component tests. Also follow the [Mini flow](../SKILL.md) for API acceptance and a native read-back on the target. Operate the page only when the user explicitly asks for the page. Other repositories use their own tools.
-
-When you rerun a flow that is already mature, reuse its original checks and its delivery requirements. Take the environment rules and the datasource rules from the current repository.
-
-When you verify a protocol such as Binlog, compare `dev` and the current version on the same real protocol sample. Record the earliest step that fails. When you use a fixture, write the column definitions and the actual protocol encoding as separate notes. When the fixture and the real data disagree, the conclusion covers only the steps the fixture actually reached.
-
-When the shared terminal is busy, you can still read code, prepare data, and run tests in a separate session. Write the results as separate parts: a source check, a unit test, a build, and a real-database read-back. When you pick an original flow, load only the sub-skill this step needs.
+Report a source check, a unit test, a build, and a real-database read-back as separate results.
 
 ## Task branch scope
 
-Create or switch a task branch only in a repository that has changes. For a fix in one repository, do not create a branch of the same name in the other repositories.
-
-Syncing `dev`, building a dependency, and switching the task branch are three separate actions. Leave an unchanged repository on its current branch. When you need another version as a dependency, pin that SHA with a separate checkout or a worktree.
+Create or switch a task branch only in a repository that has changes. Syncing `dev`, building a dependency, and switching the task branch are separate actions. Pin another version for a dependency with a separate checkout or worktree.
 
 ## Reverse-merge dev
 
-A reverse merge covers every separate Git project under `cc-all-in-one`. In each repository, fetch `origin/dev` and look at the current branch and the working tree. Merge `origin/dev` into the feature branch. Fast-forward the local `dev` so it matches `origin/dev`.
-
-After that, run:
+In every Git project under `cc-all-in-one`, fetch `origin/dev`, merge it into the feature branch, and fast-forward local `dev`. Then run:
 
 ```sh
 python3 ~/.codex/skills/cloudcanal-dev-test/scripts/check_dev_merges.py
 ```
 
-The script finds the projects on its own. It queries each remote `dev` directly and checks that those commits are in the current `HEAD`. On failure, it reports the missing commits, the conflict, or the other blocker for each repository.
-
 ## Name a local before you pass it
 
-When an argument to a method or a constructor needs parsing, conversion, or a combination, hold it in a local first. Give that local a name that says what it means. A new or edited Java local uses its real type. Write `ZoneId sourceTimestampZone = ObDsUtil.toLogProxyZoneId(config.getSrcTimeZone());` first, then pass `sourceTimestampZone`. When you review Java added in this round, look for a local that still uses `var`.
+When an argument needs parsing, conversion, or a combination, hold it in a local with a name that says what it means, then pass the local.
 
 ## Update the manual QA document
 
-Copy the [Yuque QA template](../assets/qa-template.md) for a CloudCanal QA note. When the user supplies a reference, follow its structure and the user's current corrections. Edit the existing document when one is provided.
-
-Use the task branch of the changed repository. Fill in each repository's actual branch under 环境. Mark the customer, release time, and prerequisite branch as pending when you cannot confirm them.
-
-Put actual results, job configuration, Console links, job IDs, and pending acceptance under the matching test item. Write job parameter assignments as plain text.
-
-Before delivering Markdown in the default Yuque format, check the report itself. Pass `--version` with the requested release version when known.
+Copy the [Yuque QA template](../assets/qa-template.md), or edit the document the user provides and follow their corrections. Mark the customer, release time, and prerequisite branch as pending when you cannot confirm them. Keep reverted changes and build or rollback notes in the development record. The checker enforces the layout:
 
 ```sh
 python3 ~/.codex/skills/cloudcanal-dev-test/scripts/check_qa_report.py /path/to/report.md --version 6.7.0.1
 ```
 
-Keep reverted changes and build, deployment, and rollback notes in the development record.
-
 ## Review Java changes
 
-Apply [CloudCanal Java formatting](../skills/cc-java-format/SKILL.md) during edits. Before committing, review the staged diff and keep each task's changes in its own staged range. When grouping files in IDEA by database or by purpose, use `pika-idea-control` to confirm which files sit in each changelist.
-
-### Check Java parameters
-
-In a Java method or constructor that you add, or whose signature you change, every custom parameter needs a real use. After staging, run the check from the repository root on JDK 17 or newer.
+Before committing, review the staged diff and keep each task's changes in its own staged range. Use `pika-idea-control` to confirm IDEA changelists. On JDK 17+, run the parameter check; its header lists the options and the cases it skips. When a parameter has no consumer along the whole call chain, delete it from the declaration and the callers together.
 
 ```sh
 java ~/.codex/skills/cloudcanal-dev-test/scripts/CheckJavaParameters.java
 ```
 
-Follow each call to the business operation that finally reads the value. When the whole chain has no consumer, delete that parameter from the declaration and from the callers together.
-
-The parameter check reads the staging area by default. To review an existing commit, add `--commit <commit>`. To compare two commits, use `--between <old-commit> <new-commit>`. To narrow the check, put repository-relative paths after `--`.
-
-The parameter check uses the JDK syntax tree to compare named-type member declarations in the two versions. It reports a parameter that never appears as an identifier in the method body. A comment, a string, and `this.ddl` do not count as a use of the parameter `ddl`. A plain pass-through, an assignment, or a same-named reference in a nested scope can still satisfy the check. Trace those cases by hand.
-
-The check skips a declaration that has no method body. It also skips a method of a local class, a method of an anonymous class, a record constructor, and the standard `main(String[])`. To keep an inheritance contract, the check also skips `@Override` and a one-argument `equals`. It also skips an instance method that names a parent type and might override a parent method.
-
 ## Map original tools to Codex
 
-When the original names a Cursor `Task` or a model, dispatch it as [Codex agents](../../codex-setup/SKILL.md#codex-agents) says. Dispatch in parallel the work you can accept on its own, such as a code review, data preparation, and log analysis. After a seat is free, dispatch the task you already prepared.
-
-When you need an independent review and no separate reviewer is available, write in the acceptance record which checks actually ran. When the original waits on the current task with `/loop`, keep checking in this Codex session. Stop when a completion condition appears, or when you hit a concrete blocker.
-
-The original may mention an external session, a plugin install, or an automation. It may also mention a push, opening a PR, or a merge. Follow the permission the user gave for this task.
+Dispatch a Cursor `Task` or a named model as [Codex agents](../../codex-setup/SKILL.md#codex-agents) says. When no independent reviewer is available, record which checks actually ran. A push, a PR, a merge, a plugin install, or an automation follows the permission the user gave for this task.

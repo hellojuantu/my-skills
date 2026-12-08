@@ -1,29 +1,10 @@
 # Back up only when the user asks
 
-Create a backup only when the user explicitly asks. Do the work that is already authorized, and do not ask again just to back up.
+Create a backup only when the user explicitly asks; do not ask a second time. Move and verify an existing backup rather than copying, repacking, or deleting another session's backup.
 
-Move an existing backup and check it. Do not copy it, pack it again, or add another copy, and do not remove an old backup that another session left.
+When asked, store backups on the target machine under `/tmp/codex-backup/<task>/<host-or-slot>/` using [backup.py](../scripts/backup.py) (`archive`, `verify`, `directory`, `check-path` — run `--help` for flags). Leave release artifacts, test inputs, and evidence in their original directories.
 
-When the user asks for a backup, put the files on the machine you are backing up, under `/tmp/codex-backup/<task>/<host-or-slot>/`. Leave release artifacts, test inputs, evidence, and decision records in their original directories.
-
-Run [backup.py](../scripts/backup.py) on the machine you are backing up. You can copy the script to Mini and run it there.
-
-When the user asks you to back up a live file or directory:
-
-```sh
-python3 cloudcanal-dev-test/scripts/backup.py archive --task "$RELEASE_ID" --scope slot-03 --source '<current JAR or config directory>'
-```
-
-Pass `--source` again for each extra source. After the archive is written, the script reads the whole archive back, checks the SHA-256, and returns the path of the archive and the path of the JSON restore manifest. The manifest records the restoreTarget for each archiveMember. To restore, check the manifest first, then restore by those pairs.
-
-```sh
-python3 cloudcanal-dev-test/scripts/backup.py verify '<returned JSON restore manifest>'
-```
-
-When the user asks you to back up a database, get the private directory with `backup.py directory --task "$RELEASE_ID" --scope '<hostname>'`, write the export as mode 0600, and put it in that directory. After the export succeeds, archive it with `archive --source '<export file>' --restore-target 'MySQL database motherdata'` and the same `--task` and `--scope`. After the archive check passes, delete the duplicate raw export that this round created.
-
-When the user asks for a backup and Docker or a VM must stage the old files inside itself first, move the complete archive into `/tmp/codex-backup/<task>/<host-or-slot>/` and record the original volume or the restore target. When a complete archive already exists, move it and check it, and do not add another copy. After you check the restore manifest, the archive, and the rollback path, delete the extra internal copy that this round created.
-
-A file staged for the swap, such as `.new`, is part of the replacement. A `rollback` file, a `.pre-*` file, or a `.bak` file kept for rollback is a backup. Do not leave that backup in HOME, the project directory, the release record directory, or a container.
-
-When the user asks an external release script to create a backup, check the target first with `backup.py check-path '<backup target>'`. `check-path` rejects the old `private/releases/<id>/rollback` path. `check-path` does not block an arbitrary operating-system copy command, so the external script must receive a backup path you already checked. When the user did not ask for a backup, turn off or skip that script's automatic backup.
+- **Database exports**: Get the private directory via `backup.py directory`, export with mode `0600`, archive with `--restore-target`, verify the manifest, then delete this round's raw export.
+- **Docker/VM staged archives**: Move the complete archive into `/tmp/codex-backup/<task>/<host-or-slot>/`, record the restore target, verify manifest/archive, then delete this round's extra internal copy.
+- **Naming**: `.new` is swap staging; `rollback`, `.pre-*`, and `.bak` are backups and must never stay in `HOME`, project dirs, release record dirs, or containers.
+- **External release scripts**: Check the target with `backup.py check-path` before passing it (disable automatic backups when the user did not ask for one).

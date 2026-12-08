@@ -5,122 +5,30 @@ description: Build automation parameters from CloudCanal frontend requests and e
 
 # Frontend parity notes
 
-The frontend source is the contract for payload shape. From the CloudCanal workspace root, set the frontend checkout for this session.
+Frontend source in `clouddm-web` (`CLOUDCANAL_WEB_DIR` or `--frontend-dir`) is the payload contract. Cover CloudCanal `/cloudcanal/...` paths and datasource `/rdp/...` paths from `datasource.js` / `constant.js`; ignore `/clouddm/...` and unrelated RDP system APIs.
+
+Primary files in `clouddm-web`:
+- `src/components/function/mixin/createJobMixin.js` (`sourceSchema`, `targetSchema`, `mappingDef`, processors)
+- `src/views/data/Process.vue` (edit-subscription payload)
+- `src/views/dataSource/AddDataSource.vue` & `DataSource.vue` (RDP multipart add & updates)
+- `src/services/http/api/{dataJob,datasource,webOp,fsm}.js` (endpoints)
+- `src/views/dataSourceGroup.json` (datasource group classification — update Python constants in `cc_console` when frontend groups change rather than hardcoding by product name)
+
+## Audit scripts
+
+Before claiming parity with a frontend checkout, run:
 
 ```bash
-export CLOUDCANAL_WEB_DIR="$(cd clouddm-web && pwd -P)"
+python3 "$CLOUDCANAL_SKILL/scripts/audit_frontend_parity.py" --frontend-dir "$CLOUDCANAL_WEB_DIR" --format markdown
+python3 "$CLOUDCANAL_SKILL/scripts/audit_frontend_datasource_types.py" --frontend-dir "$CLOUDCANAL_WEB_DIR" --format markdown
 ```
 
-For a standalone frontend checkout, pass its path with `--frontend-dir`.
+Use `--core` for the narrower datasource/job surface. Labels: `wrapped` (named CLI command), `call-service` (callable via frontend service key), `intentional-not-wrapped` (manual FSM activation—do not expose as normal ops).
 
-`clouddm-web` contains both CloudCanal and ClouDDM UI code. This skill covers CloudCanal console automation only. Include `/cloudcanal/...` service paths and the CloudCanal datasource-management `/rdp/...` paths from `datasource.js` and `constant.js`. Ignore `/clouddm/...` services and unrelated RDP account, SaaS, and system APIs.
+Use `list-services` + `call-service` (`--api-file` on duplicate keys, `--method GET`, `--response text|raw --output FILE`, `--header X-Product-Code=...`, `--multipart` with `--json-part`/`--part`/`--file-part`/`--payload-part-name`).
 
-Primary files:
+## Parity checks before live writes
 
-- `src/components/function/mixin/createJobMixin.js` builds create-task `sourceSchema`, `targetSchema`, `mappingDef`, and processor config.
-- `src/views/data/Process.vue` is the edit-subscription payload, including `addMappingConfig`, `sourceAddConfig`, `targetAddConfig`, and the without-add configs.
-- `src/views/dataSource/AddDataSource.vue` is the RDP datasource add multipart parts and datasource-specific security fields.
-- `src/views/dataSource/DataSource.vue` is the datasource update for description, account, AKSK, host, and delete.
-- `src/services/http/api/dataJob.js`, `datasource.js`, `webOp.js`, and `fsm.js` hold endpoint path constants.
-- `src/views/dataSourceGroup.json` holds groups such as `mq`, `hasSchema`, `noDb`, `redis`, `es`, and `noColumn`.
-
-## Audit script
-
-Before you say the skill matches a frontend checkout, run:
-
-```bash
-python3 "$CLOUDCANAL_SKILL/scripts/audit_frontend_parity.py" \
-  --frontend-dir "$CLOUDCANAL_WEB_DIR" \
-  --format markdown
-
-python3 "$CLOUDCANAL_SKILL/scripts/audit_frontend_datasource_types.py" \
-  --frontend-dir "$CLOUDCANAL_WEB_DIR" \
-  --format markdown
-```
-
-The datasource type audit compares frontend types with the types the Console CLI recognizes.
-
-For the narrower datasource, job, and operation surface in `audit_frontend_parity.py`, add `--core`. The default audit scans every `src/services/http/api/*.js` file. It reports CloudCanal `/cloudcanal` service paths and CloudCanal datasource `/rdp` paths. CloudCanal log, worker, monitor, cluster, auth, and related page APIs stay visible. ClouDDM endpoints stay out.
-
-Read the labels this way.
-
-- `wrapped` means the endpoint has a named Python command or helper.
-- `call-service` means you can call the endpoint by frontend service key, but not yet by a named command.
-- `intentional-not-wrapped` means a manual FSM activation endpoint. Do not expose these as normal operations.
-
-When a `call-service` row becomes a common workflow, read the frontend payload. When that row becomes a common workflow, add a named command. Until then, use the frontend service key.
-
-```bash
-python3 "$CLOUDCANAL_SKILL/scripts/create_datajob.py" list-services \
-  --frontend-dir "$CLOUDCANAL_WEB_DIR" --filter queryjob
-
-python3 "$CLOUDCANAL_SKILL/scripts/create_datajob.py" call-service \
-  --base-url "$CC_BASE_URL" --cookie-file "$CC_COOKIE_FILE" \
-  --service ccDataJobQueryJob \
-  --set jobId=21 --dry-run
-```
-
-If duplicate service keys exist, pass `--api-file fileName.js`. If you already have a raw path from DevTools, use `call-api --path ...`.
-
-For a multipart frontend API, use `--multipart` plus `--json-part NAME=@payload.json`, `--part NAME=value`, or `--file-part NAME=/path/to/file`. If the backend expects a single JSON text part, set `--payload-part-name` to the frontend field name.
-
-Frontend `$services` defaults to POST with JSON data. If a call overrides the method or the response type, match it.
-
-```bash
-python3 "$CLOUDCANAL_SKILL/scripts/create_datajob.py" call-service \
-  --base-url "$CC_BASE_URL" --cookie-file "$CC_COOKIE_FILE" \
-  --service ccDataJobConfigExport \
-  --set dataJobId=21 --set exportType=EXCEL \
-  --response raw --output /tmp/datajob-config.xlsx
-```
-
-Use `--method GET` for a service called with `method: 'get'`. Use `--response text` for plain text. Use `--response raw --output FILE` for a blob or download. Use `--header X-Product-Code=...` when a SaaS or product-cluster page relies on a product header the frontend injects.
-
-## Datasource groups
-
-Do not hardcode a decision from the product name alone. The automation mirrors the current `dataSourceGroup.json` groups.
-
-- MQ: Kafka, AutoMQ, AmazonMSK, RocketMQ, RabbitMQ, Pulsar.
-- Redis: Redis, ElastiCache.
-- ES: ElasticSearch.
-- hasSchema: Oracle, PostgreSQL, Hana, SQL Server, Db2, Tunnel, Hudi, file-like sources, and related PostgreSQL-compatible families.
-- noDb: Kudu, MQ, Redis, ElasticSearch, RagApi, DynamoDB.
-
-`RagApi` uses `TABLE_TOPIC` for target mapping. It belongs to `noDb`, `noStruct`, and `noColumn`. For an LLM provider such as OpenAI, DashScope, or Bedrock, read the datasource settings from the frontend request or from the dynamic KV definitions.
-
-For Hive, Hudi, Iceberg, Paimon, DeltaLake, Kudu, MaxCompute, and DataLakeFormation, use the catalog, table, partition, and sink options the frontend exposes for the selected engine.
-
-When frontend groups change, update the Python constants before you claim parity.
-
-## Datasource config parity
-
-Datasource create and update APIs, and data job create APIs, do not share one payload lifetime. Datasource management saves the reusable datasource object. Data job creation copies selected connection fields and dynamic config into the task. Check both surfaces when a datasource-specific setting is involved.
-
-- A TiDB source needs the SQL host and the PD host copied into the job. Fixing the datasource host alone does not fix an existing TiDB-source job.
-- StarRocks, Doris, and SelectDB need HTTP, FE, and BE address fields copied when the frontend includes them.
-- Kafka and other MQ sources may use `ANY_DB` or topic mapping plus source-specific WebOp fields.
-- Secret fields may be masked on query. A repair flow needs credentials the user provides, or a captured frontend payload.
-
-For a failed async create, compare the task's saved config with the datasource detail. Check where you initialized the test data. If the saved config differs or the data is on the old endpoint, follow the [copied datasource config repair](../cc-job-operations/SKILL.md#repair-copied-datasource-configs).
-
-## Create-job shape checks
-
-Check these fields in the dry run.
-
-- A normal DB target usually has `targetSchema: null`.
-- An MQ source to a normal DB target has a target DB schema and `ANY_DB`.
-- An MQ source to a hasSchema target has a target DB and schema, and `ANY_SCHEMA`.
-- A Redis target uses target schema entries like `{ "prefix": "...", "suffixFields": [] }`.
-- An ES target uses `{ "indexName": "...", "fields": [], "idFieldNames": [] }`.
-- `COLUMN_COLUMN` is present for DB-source branches even when no explicit column mappings are set.
-
-## When to verify the request contract
-
-Inspect frontend source, types, service definitions, and dynamic WebOp when the request involves any of these. Compare the resulting request in dry-run. Use a browser only when the user explicitly requests page operation.
-
-- A complex edit-subscription reduce or remap.
-- Table-level partition expressions, Hive partition settings, Greptime time indexes, or StarRocks, Doris, and SelectDB partition details.
-- LLM or RagApi processors, virtual columns, implicit columns, or a custom package processor.
-- A datasource type or source-target pair that has not been dry-run compared yet.
-
-Build the verified payload from those contracts and pass it through `--*-json @file`, or update the automation. An existing captured request can also be replayed; a new browser capture is optional.
+- **Datasource vs job config lifetime**: Job creation snapshots datasource config (TiDB `pdHost`, StarRocks/Doris/SelectDB HTTP/FE/BE hosts, MQ WebOp fields). Editing a datasource does not update existing jobs; repair them via [Repair copied datasource configs](../cc-job-operations/SKILL.md#repair-copied-datasource-configs).
+- **Dry-run shape**: Normal DB targets usually have `targetSchema: null`; MQ→DB uses `ANY_DB` (or `ANY_SCHEMA` for `hasSchema` targets); Redis targets use `{"prefix", "suffixFields"}`; ES targets use `{"indexName", "fields", "idFieldNames"}`; DB sources include `COLUMN_COLUMN` even without explicit column mappings.
+- **Verify against frontend source/types/WebOp** for unverified source-target pairs, complex edit-subscription remaps, engine partition/sink options, or LLM/RagApi/custom processors. Pass verified payloads via `--*-json @file` or update `cc_console`.
