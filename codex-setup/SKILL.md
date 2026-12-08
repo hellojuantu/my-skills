@@ -5,19 +5,11 @@ description: Install personal Codex subagent roles and their model settings on a
 
 # Codex setup
 
-These personal pstack agents work across repositories. Their model settings live in [codex-agents/](codex-agents/). Cursor's `/setup-pstack` configures Cursor separately.
+Personal pstack agents live in [codex-agents/](codex-agents/). Cursor's `/setup-pstack` configures Cursor separately.
 
 ## Initialize this machine
 
-From the repository root, run:
-
-```sh
-python3 codex-setup/scripts/install.py
-```
-
-The installer copies the five agent TOMLs into `~/.codex/agents/` and links `codex-setup` and `pstack` into `~/.codex/skills/`. It uses `CODEX_HOME` when set. Pass `--codex-home <directory>` to choose another install. A repeated run keeps matching files and links. If an existing file differs or a link points at another checkout, it reports the path before making changes.
-
-Current Codex enables subagents by default. Check `agents.enabled` in `config.toml` if this machine has explicitly disabled them. Start a new chat after installation to load the agents and skills.
+From repo root, run `python3 codex-setup/scripts/install.py` (respects `CODEX_HOME` or `--codex-home`; idempotent and fails before writing on conflicting files/links). Check `agents.enabled` in `config.toml` only if subagents were explicitly disabled, then start a new chat.
 
 ## Codex agents
 
@@ -27,15 +19,11 @@ Current Codex enables subagents by default. Check `agents.enabled` in `config.to
 | `judgment and prose` | `pstack_judgment` |
 | `swarm workers` | `pstack_worker` |
 | `arena runners` | `pstack_builder`, `pstack_worker`, `pstack_judgment` |
-| `arena cross-judge pool` | When there is no model from a second vendor, the main agent gathers the candidate evidence and states the review scope. |
+| `arena cross-judge pool` | When no second-vendor model exists, the main agent gathers candidate evidence and states review scope. |
 | `interrogate reviewers` | `pstack_code_review`, `pstack_worker`, `pstack_regression_review` |
 
-When Codex can delegate by name, use these agent names. When the tool accepts only a model and an effort, read `model` and `model_reasoning_effort` from the matching TOML. When the full session history is needed, inherit the main session's model and effort.
-
-For pstack workflows, the first line of each subagent's kickoff is `Read <absolute-pstack-path>/skills/poteto-mode/worker.md before anything else.`, using this checkout's real [worker.md](../pstack/skills/poteto-mode/worker.md) path.
+Delegate by agent name when supported; otherwise read `model` and `model_reasoning_effort` from the matching TOML (or inherit main session when full history is needed). For pstack workflows, start every subagent kickoff with `Read <absolute-pstack-path>/skills/poteto-mode/worker.md before anything else.` using this checkout's real [worker.md](../pstack/skills/poteto-mode/worker.md) path.
 
 ## Change a model
 
-Inspect the installed TOML and its template first. Confirm that the requested model and effort are available in the current session. Update the selected template and its installed copy together, preserving the other roles and any local customization. Run the installer again to check that they match.
-
-The [Codex subagent documentation](https://developers.openai.com/codex/subagents/) describes standalone agent files and configuration precedence.
+Confirm model/effort availability first, update the template in `codex-agents/` and its installed copy together (preserving other roles), then rerun `install.py` to confirm they match. See [Codex subagents](https://developers.openai.com/codex/subagents/).

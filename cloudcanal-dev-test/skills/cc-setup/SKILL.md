@@ -5,28 +5,15 @@ description: After a fork, fill in your own Mini, install Tailscale, and link th
 
 # CloudCanal development environment
 
-Fork this repository first. Do not commit `mini.env`. Do not copy someone else's file. One file describes one test machine.
+Fork first. Never commit `mini.env` (`check_repo_invariants.py` blocks it).
 
 ## Fill in mini.env
 
-Copy `mini.env.example` in this directory to `mini.env`. Fill it in this order.
+Copy `mini.env.example` in this directory to `mini.env`:
 
-1. Install Tailscale.
-   On macOS, run `brew install --cask tailscale`, then open Tailscale from the menu bar.
-   On Linux, run `curl -fsSL https://tailscale.com/install.sh | sh`.
-   Skip the install when `tailscale status` already shows this machine online.
-2. Run `tailscale up`.
-   Hand the printed login link to the user.
-   Have the user join their own tailnet in a browser.
-   Do not ask the user for a Tailscale password.
-   Do not type one in the chat.
-   Run the command again if the link expires.
-3. From `tailscale status`, write the test machine's MagicDNS name into `MINI_TAILSCALE_NAME`.
-   Write its login account into `MINI_SSH_USER`.
-   Write the SSH alias you will use into `MINI_SSH_HOST`.
-   The usual alias is `mini`.
-4. Write `~/.ssh/config` from these three values.
-   Do not put a Tailscale IP in that file.
+1. Install Tailscale if `tailscale status` is not online (`brew install --cask tailscale` on macOS; `curl -fsSL https://tailscale.com/install.sh | sh` on Linux).
+2. Run `tailscale up` and hand the login link to the user (never ask for or type a Tailscale password).
+3. Record Mini's MagicDNS name (`MINI_TAILSCALE_NAME`), login user (`MINI_SSH_USER`), and SSH alias (`MINI_SSH_HOST`, usually `mini`) in `mini.env` and `~/.ssh/config` (never use a raw Tailscale IP):
 
 ```sshconfig
 Host <MINI_SSH_HOST>
@@ -34,36 +21,12 @@ Host <MINI_SSH_HOST>
   User <MINI_SSH_USER>
 ```
 
-5. Run `ssh -o BatchMode=yes <MINI_SSH_HOST> 'hostname -s'`.
-   When SSH prints an identity-check link, continue at [Mini SSH identity check](#mini-ssh-identity-check).
-6. Write the printed short hostname into `MINI_HOSTNAME`.
-
-`run_mini_test.py` and `slot_claim.py` read this file. They refuse to run when any value is empty, or when the remote short hostname differs from `MINI_HOSTNAME`.
-
-Console sessions and Lab pages recognize Mini by the full hostnames in `MINI_HOSTNAME`, `MINI_TAILSCALE_NAME`, and `MINI_SSH_HOST`. `run_mini_test.py` passes these three names to the test process on Mini.
+4. Run `ssh -o BatchMode=yes <MINI_SSH_HOST> 'hostname -s'` and write the short hostname into `MINI_HOSTNAME`. If SSH prints an identity-check link, continue at [Mini SSH identity check](#mini-ssh-identity-check).
 
 ## Mini SSH identity check
 
-When `run_mini_test.py` or `slot_claim.py` recognizes an identity-check link, it prints the steps to follow in Chrome. Follow those steps and finish the check with a Google account that is already signed in. When you run another SSH command directly, pass this round's link to the same entry point with `python3 cloudcanal-dev-test/scripts/ssh_auth.py '<Tailscale identity-check link returned by SSH>'`.
+`run_mini_test.py` and `slot_claim.py` print Chrome sign-in steps automatically when SSH returns an identity-check link (prefer an already signed-in Google account in Chrome). For direct SSH commands, pass the link to `python3 cloudcanal-dev-test/scripts/ssh_auth.py '<link>'`.
 
 ## Link the skills
 
-From the repository root, run `sh cloudcanal-dev-test/skills/cc-setup/scripts/link-skills.sh`. The script links `pstack`, `cloudcanal-dev-test`, `datasource-lab`, `cloudcanal-console-automation`, and `juantu-mode` into `~/.codex/skills/`.
-
-Skip a link that already points at the matching skill directory in this checkout. Rewrite a legacy `.codex/skills/<skill>` link in the same checkout only when the install directory has no other checkout of the same name. When that same-named checkout is already in the install directory, stop and leave the link. When a link points somewhere else, stop and print the path to check.
-
-Cursor uses the same `juantu-mode`. Link this machine's user skill directory to `my-skills/juantu-mode`. Do not make another copy.
-
-Start a new chat and confirm that all five skills are present. What the workspace requires is in [Workspace rules](../../references/coding-workflow.md#workspace-rules).
-
-## Development environment notes
-
-Install the repository-independent subagent models with [codex-setup](../../../codex-setup/SKILL.md).
-
-One person runs release and restart on the same Mini slot, one after another. See [mini-release](../../references/mini-release.md). Different slots can run in parallel.
-
-Commit the skill text, templates, and scripts. Leave caches, preview images, generated PDFs, and temporary directories on this machine.
-
-Unit tests, JDBC, and test processes run on the machine named in `mini.env`. The entry point is [run_mini_test.py](../../scripts/run_mini_test.py). Air and Pro only develop and build.
-
-Databases and the Monday 9 a.m. inspection are in [datasource-lab](../../../datasource-lab/SKILL.md). Slots and Console ports are in [mini-release](../../references/mini-release.md). Console sessions are in [cloudcanal-console-automation](../../../cloudcanal-console-automation/SKILL.md).
+From repo root, run `sh cloudcanal-dev-test/skills/cc-setup/scripts/link-skills.sh` to link `pstack`, `cloudcanal-dev-test`, `datasource-lab`, `cloudcanal-console-automation`, and `juantu-mode` into `~/.codex/skills/`. For Cursor, symlink the user skill directory to `my-skills/juantu-mode` (no copy). Start a new chat to load them, then follow [Workspace rules](../../references/coding-workflow.md#workspace-rules) and [codex-setup](../../../codex-setup/SKILL.md).

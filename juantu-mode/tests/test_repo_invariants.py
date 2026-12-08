@@ -44,7 +44,7 @@ class RepoInvariantsTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
 
     def test_tracked_secret_and_local_home_fail(self):
-        result = run(self.fixture({"cc/mini.env": "MINI=1\n", "demo/run.py": "ROOT = '/Users/alice/work'\n"}))
+        result = run(self.fixture({"cc/mini.env": "MINI=1\n", "demo/run.py": "ROOT = '" + "/Users/" + "alice/work'\n"}))
         self.assertEqual(1, result.returncode)
         self.assertIn("cc/mini.env", result.stderr)
         self.assertIn("demo/run.py", result.stderr)

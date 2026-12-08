@@ -1,27 +1,15 @@
 # CloudCanal 工作区
 
-本文的相对链接以 `my-skills/cloudcanal-dev-test/references/AGENTS.md` 的实际位置为准。
+相对链接以 `my-skills/cloudcanal-dev-test/references/AGENTS.md` 实际路径为准。
 
-要用 poteto-mode，或任何 `pstack` 流程时，先读 [Codex 代理](../../codex-setup/SKILL.md#codex-agents)。按那个表派子代理。
-
-用户要 juantu-mode 时，读 [juantu-mode](../../juantu-mode/SKILL.md)。平时用完整的句子回答刚才的问题。
-
-在 Air 或 Pro 上开发和构建。单测、前端测试、JDBC 和测试服务在 Mini 上跑。入口是 [run_mini_test.py](../scripts/run_mini_test.py)。核对回执里的主机和退出码。
-
-现有版本上建任务或查看任务时，直接调用 Mini Console API。用户要求看页面时再打开浏览器。记下入口和任务 ID。要部署改过的代码时，先独占一个槽位。做法在 [槽位发布](mini-release.md)。槽位都被占时，列出占用的主机和会话，等用户选。验收后把预留标成 `awaiting-handoff`。用户明确说释放，再释放。按产品已有条件启动任务，启动时不查槽位预留。
-
-本轮新建并启动的增量验收任务，目标读回之后停掉。用户要求继续跑时，记下任务状态。停完后查询同一任务，确认增量子任务是 `STOP`。做法在 [新建增量验收任务收尾](browser-job.md#stop-a-new-incremental-acceptance-job)。
-
-反向合并 `dev` 时，按 [工作区规则](coding-workflow.md#workspace-rules) 逐个仓库做。然后跑全工作区的合并核对。
-
-改人工提测文档时，在用户的原稿上改。按 [提测文档](coding-workflow.md#update-the-manual-qa-document) 核对。
-
-改 Java 时就按 [Java 格式与可读性](../skills/cc-java-format/SKILL.md) 排好新增和修改的代码。单独运行 IDEA 格式化或手工重排现有代码前，列出范围和改法，等用户确认。提交前只做只读检查。
-
-改 Console 或槽位脚本后，在 my-skills 仓库运行 `python3 -m unittest discover -s cloudcanal-console-automation/tests -p test_agent_corrections.py`。
-
-Console 页面用已经登录的会话。Mini Automation 用自己的 `login --save-cookie`。会话和槽位对应。遇到登录页、单点登录或身份复核，停在这一步，交给用户。
-
-Mini SSH 要求 Tailscale 复核时，用 Google Chrome 打开链接。优先用 Chrome 里已有的 Google 登录。需要用户本人点时，把当前链接留给他。
-
-全量和增量按 [验收规则与检查](../SKILL.md#acceptance-rules-and-checks) 逐笔核对。
+- `poteto-mode` / `pstack` 流程：按 [Codex 代理](../../codex-setup/SKILL.md#codex-agents) 派子代理。
+- `juantu-mode`：读 [juantu-mode](../../juantu-mode/SKILL.md)。平时用完整句子直接回答刚才的问题。
+- 构建与测试：Air/Pro 仅开发和构建；单测、前端测试、JDBC 和服务跑在 Mini，入口 [run_mini_test.py](../scripts/run_mini_test.py)（核对主机与退出码）。
+- Console 与槽位：现有版本直接调 Mini Console API（仅用户要求看页面时开浏览器），启动任务不查槽位预留。需部署新代码时按 [槽位发布](mini-release.md) 独占槽位；满槽则列占用等用户选；验收后标 `awaiting-handoff`，仅用户明示再释放。
+- 增量收尾：本轮新建并启动的增量验收任务在读回后按 [停任务](browser-job.md#stop-a-new-incremental-acceptance-job) 停掉并确认 `STOP`（用户要求保留则记录状态）。
+- 反向合并 `dev`：按 [工作区规则](coding-workflow.md#workspace-rules) 逐仓库合并后跑 `check_dev_merges.py`。
+- 提测文档：在用户原稿上改，按 [提测文档](coding-workflow.md#update-the-manual-qa-document) 用 `check_qa_report.py` 校验。
+- Java 规范：按 [Java 格式与可读性](../skills/cc-java-format/SKILL.md) 边改边排；单独跑 IDEA 格式化前先列范围等确认；提交前只做只读检查。
+- 改 Console 或槽位脚本后，在 `my-skills` 运行 `python3 -m unittest discover -s cloudcanal-console-automation/tests -p test_agent_corrections.py`。
+- 身份复核：Console 用已登录会话（Automation 用同槽 `login --save-cookie`），遇登录/SSO/身份复核停下交用户；Mini SSH 遇 Tailscale 复核用 Chrome 已有 Google 登录打开链接，需本人点击时把链接留给用户。
+- 全量/增量逐笔核对见 [验收规则与检查](../SKILL.md#acceptance-rules-and-checks)。
