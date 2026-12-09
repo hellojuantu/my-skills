@@ -70,7 +70,7 @@ def pr_java_diff(repo, base, head="HEAD"):
     return revision_range, head_commit, patch
 
 
-def java_diff_lines(diff):
+def java_diff_lines(diff, suffix=".java"):
     """Return added line numbers and deletion-only gaps after lines in the new file."""
     current = None
     new_line = 0
@@ -86,7 +86,7 @@ def java_diff_lines(diff):
             path = raw[4:].rstrip("\t")
             if path.startswith('"') and path.endswith('"'):
                 path = os.fsdecode(escape_decode(path[1:-1].encode())[0])
-            current = path[2:] if path.startswith("b/") and path.endswith(".java") else None
+            current = path[2:] if path.startswith("b/") and path.endswith(suffix) else None
             continue
         if raw.startswith("@@"):
             in_hunk = True

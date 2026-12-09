@@ -1,10 +1,13 @@
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.lang.model.element.Modifier;
@@ -24,17 +27,23 @@ import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.DoWhileLoopTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionStatementTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.ForLoopTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
 import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.tree.WhileLoopTree;
 import com.sun.source.util.JavacTask;
@@ -51,6 +60,13 @@ class CheckJavaLayout {
     private static final Pattern     VAR_KEYWORD     = Pattern.compile("\\bvar\\b");
 
     private static final Set<String> PRINT_METHODS   = Set.of("print", "println", "printf");
+
+    private static final Set<String> MESSAGE_METHODS = Set.of("getMessage", "getLocalizedMessage", "toString");
+
+    private static final Pattern     LOGGER_NAME     = Pattern.compile("(?i)log(ger)?");
+
+    private static final String      RESOURCE_PATH   = "Load test files with getClass().getResource(...) or getResourceAsStream(...). "
+                                                       + "Paths from the working directory or user.dir break outside the module directory.";
 
     public static void main(String[] args) throws IOException {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
@@ -228,22 +244,75 @@ class CheckJavaLayout {
         boolean importsSneakyThrows = unit.getImports() //
             .stream()
             .anyMatch(tree -> tree.getQualifiedIdentifier().toString().equals("lombok.SneakyThrows") || tree.getQualifiedIdentifier().toString().equals("lombok.*"));
+        boolean springCollectionUtils = unit.getImports() //
+            .stream()
+            .anyMatch(tree -> tree.getQualifiedIdentifier().toString().equals("org.springframework.util.CollectionUtils"));
 
         new TreeScanner<Void, Void>() {
 
-            private boolean inMainMethod   = false;
+            private final Deque<String> caughtNames    = new ArrayDeque<>();
 
-            private boolean inLambdaParams = false;
+            private boolean             inMainMethod   = false;
+
+            private boolean             inTaskStart    = false;
+
+            private boolean             inLambdaParams = false;
 
             @Override
             public Void visitMethod(MethodTree method, Void unused) {
-                boolean prev = inMainMethod;
+                boolean prevMain = inMainMethod;
+                boolean prevStart = inTaskStart;
                 inMainMethod = isMainMethod(method);
+                inTaskStart = "start".contentEquals(method.getName()) && method.getParameters().isEmpty();
                 try {
                     return super.visitMethod(method, unused);
                 } finally {
-                    inMainMethod = prev;
+                    inMainMethod = prevMain;
+                    inTaskStart = prevStart;
                 }
+            }
+
+            @Override
+            public Void visitUnary(UnaryTree unary, Void unused) {
+                if (unary.getKind() == Tree.Kind.LOGICAL_COMPLEMENT) {
+                    String positive = positiveForm(unary.getExpression());
+                    if (positive != null) {
+                        reportSingle("negated-helper", unary, "Use " + positive + "(...) instead of negating the helper.");
+                    }
+                }
+
+                return super.visitUnary(unary, unused);
+            }
+
+            private String positiveForm(ExpressionTree expression) {
+                while (expression instanceof ParenthesizedTree parenthesized) {
+                    expression = parenthesized.getExpression();
+                }
+
+                if (!(expression instanceof MethodInvocationTree invocation) || !(invocation.getMethodSelect() instanceof MemberSelectTree select)) {
+                    return null;
+                }
+
+                String owner = select.getExpression().toString();
+                String method = select.getIdentifier().toString();
+                if ("StringUtils".equals(owner) && ("isBlank".equals(method) || "isEmpty".equals(method))) {
+                    return "StringUtils.isNot" + method.substring(2);
+                }
+
+                if ("CollectionUtils".equals(owner) && "isEmpty".equals(method) && !springCollectionUtils) {
+                    return "CollectionUtils.isNotEmpty";
+                }
+
+                return null;
+            }
+
+            @Override
+            public Void visitLiteral(LiteralTree literal, Void unused) {
+                if (literal.getValue() instanceof String text && text.contains("src/test/resources")) {
+                    reportSingle("test-resource-path", literal, RESOURCE_PATH);
+                }
+
+                return super.visitLiteral(literal, unused);
             }
 
             @Override
@@ -263,7 +332,7 @@ class CheckJavaLayout {
             public Void visitAnnotation(AnnotationTree annotation, Void unused) {
                 String name = annotation.getAnnotationType().toString();
                 if ("lombok.SneakyThrows".equals(name) || (importsSneakyThrows && "SneakyThrows".equals(name))) {
-                    reportSingle("sneaky-throws", annotation, null);
+                    reportSingle("sneaky-throws", annotation, "Remove @SneakyThrows. Declare the checked exception or handle it explicitly.");
                 }
 
                 return super.visitAnnotation(annotation, unused);
@@ -271,7 +340,8 @@ class CheckJavaLayout {
 
             @Override
             public Void visitCatch(CatchTree tree, Void unused) {
-                if (tree.getBlock() != null && tree.getBlock().getStatements().isEmpty()) {
+                List<? extends StatementTree> statements = tree.getBlock().getStatements();
+                if (statements.isEmpty()) {
                     long start = positions.getStartPosition(unit, tree.getBlock());
                     long end = positions.getEndPosition(unit, tree.getBlock());
                     if (start >= 0 && end > start) {
@@ -282,7 +352,19 @@ class CheckJavaLayout {
                     }
                 }
 
-                return super.visitCatch(tree, unused);
+                String caught = tree.getParameter().getName().toString();
+                if (inTaskStart && statements.size() > 1 && statements.get(statements.size() - 1) instanceof ThrowTree thrown
+                    && thrown.getExpression() instanceof IdentifierTree rethrown && rethrown.getName().contentEquals(caught)) {
+                    reportSingle("start-cleanup", tree, "Task start() failure ends the task process (TaskCoreApplication exits, Sidecar restarts it). "
+                                                        + "Remove the cleanup before rethrowing.");
+                }
+
+                caughtNames.push(caught);
+                try {
+                    return super.visitCatch(tree, unused);
+                } finally {
+                    caughtNames.pop();
+                }
             }
 
             @Override
@@ -320,7 +402,80 @@ class CheckJavaLayout {
                     }
                 }
 
+                if (readsUserDir(invocation)) {
+                    reportSingle("test-resource-path", invocation, RESOURCE_PATH);
+                }
+
+                if (isLogError(invocation) && dropsThrowable(invocation.getArguments(), caughtNames.peek())) {
+                    reportSingle("log-error-throwable", invocation, "Pass the exception as the last argument, log.error(msg, e), so the stack trace is kept.");
+                }
+
                 return super.visitMethodInvocation(invocation, unused);
+            }
+
+            private boolean readsUserDir(MethodInvocationTree invocation) {
+                if (!(invocation.getMethodSelect() instanceof MemberSelectTree select) || !select.getIdentifier().contentEquals("getProperty")) {
+                    return false;
+                }
+
+                String receiver = select.getExpression().toString();
+                return ("System".equals(receiver) || "java.lang.System".equals(receiver)) && !invocation.getArguments().isEmpty()
+                       && invocation.getArguments().get(0) instanceof LiteralTree key && "user.dir".equals(key.getValue());
+            }
+
+            private boolean isLogError(MethodInvocationTree invocation) {
+                if (!(invocation.getMethodSelect() instanceof MemberSelectTree select) || !select.getIdentifier().contentEquals("error")) {
+                    return false;
+                }
+
+                ExpressionTree receiver = select.getExpression();
+                String name = receiver instanceof MemberSelectTree member ? member.getIdentifier().toString() : receiver.toString();
+                return LOGGER_NAME.matcher(name).matches();
+            }
+
+            private boolean dropsThrowable(List<? extends ExpressionTree> arguments, String caught) {
+                if (arguments.isEmpty()) {
+                    return false;
+                }
+
+                if (caught == null) {
+                    return messageOf(arguments.get(arguments.size() - 1), null);
+                }
+
+                boolean passed = arguments.stream().anyMatch(argument -> argument instanceof IdentifierTree id && id.getName().contentEquals(caught));
+                boolean referenced = arguments.stream().anyMatch(argument -> mentions(argument, caught));
+                boolean messageOnly = arguments.stream().anyMatch(argument -> messageOf(argument, caught));
+                return !passed && (!referenced || messageOnly);
+            }
+
+            private boolean mentions(Tree tree, String name) {
+                boolean[] found = { false };
+                new TreeScanner<Void, Void>() {
+
+                    @Override
+                    public Void visitIdentifier(IdentifierTree identifier, Void ignored) {
+                        found[0] |= identifier.getName().contentEquals(name);
+                        return null;
+                    }
+                }.scan(tree, null);
+                return found[0];
+            }
+
+            private boolean messageOf(Tree tree, String name) {
+                boolean[] found = { false };
+                new TreeScanner<Void, Void>() {
+
+                    @Override
+                    public Void visitMethodInvocation(MethodInvocationTree call, Void ignored) {
+                        if (call.getMethodSelect() instanceof MemberSelectTree select && MESSAGE_METHODS.contains(select.getIdentifier().toString())
+                            && (name == null ? !select.getIdentifier().contentEquals("toString") : mentions(select.getExpression(), name))) {
+                            found[0] = true;
+                        }
+
+                        return super.visitMethodInvocation(call, ignored);
+                    }
+                }.scan(tree, null);
+                return found[0];
             }
 
             @Override
@@ -421,6 +576,15 @@ class CheckJavaLayout {
 
             @Override
             public Void visitClass(ClassTree tree, Void unused) {
+                boolean topLevel = unit.getTypeDecls().contains(tree);
+                if (topLevel && tree.getKind() == Tree.Kind.CLASS && tree.getModifiers().getFlags().contains(Modifier.FINAL)) {
+                    reportFinalKeyword(tree);
+                }
+
+                if (topLevel && !tree.getModifiers().getFlags().contains(Modifier.PUBLIC)) {
+                    reportDeclarationLine(tree, "public-class", "Make this top-level class public and keep it in its own file.");
+                }
+
                 Tree previous = null;
                 for (Tree member : tree.getMembers()) {
                     if (isRegularField(tree, previous, unit, positions) && isRegularField(tree, member, unit, positions)) {
@@ -487,6 +651,26 @@ class CheckJavaLayout {
 
             private void reportSingle(String rule, Tree tree, String detail) {
                 reportSpan(rule, tree, tree, detail);
+            }
+
+            private void reportFinalKeyword(ClassTree tree) {
+                long start = positions.getStartPosition(unit, tree.getModifiers());
+                long end = positions.getEndPosition(unit, tree.getModifiers());
+                Matcher keyword = start >= 0 && end > start ? FINAL_MODIFIER.matcher(source.substring((int) start, (int) end)) : null;
+                if (keyword != null && keyword.find()) {
+                    long line = line(start + keyword.start());
+                    System.out.println(sourceFile + ":final-class:" + line + ":" + line + ":Remove final from this top-level class. New classes stay non-final.");
+                }
+            }
+
+            private void reportDeclarationLine(ClassTree tree, String rule, String message) {
+                long start = Math.max(positions.getStartPosition(unit, tree), positions.getEndPosition(unit, tree.getModifiers()));
+                Matcher declaration = Pattern.compile("(?:\\b(?:class|interface|enum|record)|@interface)\\s+" +Pattern.quote(tree.getSimpleName().toString()) + "\\b")
+                    .matcher(source);
+                if (start >= 0 && declaration.find((int) start)) {
+                    long line = line(declaration.start());
+                    System.out.println(sourceFile + ":" + rule + ":" + line + ":" + line + ":" + message);
+                }
             }
 
             private void reportSpan(String rule, Tree startTree, Tree endTree, String detail) {

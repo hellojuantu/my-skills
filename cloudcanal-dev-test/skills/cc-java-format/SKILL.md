@@ -1,6 +1,6 @@
 ---
 name: cc-java-format
-description: Review every Java file changed in the current CloudCanal worktree and report format and style lint findings in chat. Use for format requests, readable Java layout while editing, and confirmed IDEA Reformat Code passes with canal-format.
+description: Review every Java and MyBatis mapper XML file changed in the current CloudCanal worktree and report format, style, and team-rule lint findings in chat. Use for format requests, readable Java layout while editing, and confirmed IDEA Reformat Code passes with canal-format.
 ---
 
 # Format CloudCanal Java while editing

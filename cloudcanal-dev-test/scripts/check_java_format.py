@@ -3,6 +3,7 @@
 
 import argparse
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -25,7 +26,10 @@ BLOCK_GAP_MESSAGES = {
 
 MAIN_ONLY_BLOCK_GAPS = {"if-else-gap", "try-gap"}
 FIELD_RULES = {"static-field", "field"}
-IDIOM_RULES = {"var-local", "sneaky-throws", "empty-catch", "diamond", "debug-output"}
+IDIOM_RULES = {"var-local", "empty-catch", "diamond", "debug-output"}
+TEAM_RULES = {"sneaky-throws", "final-class", "public-class", "log-error-throwable", "negated-helper", "start-cleanup", "test-resource-path"}
+XML_MARKUP = re.compile(r"<!\[CDATA\[.*?\]\]>|<!--.*?-->|<(?:[^>\"']|\"[^\"]*\"|'[^']*')*>", re.S)
+SQL_COMPARISON = re.compile(r"&lt;|&gt;|>")
 IMPORT_RULES = {"unused-import", "import-order", "import-gap"}
 
 
@@ -105,7 +109,7 @@ def java_layout(sources):
             elif rule in BLOCK_GAP_MESSAGES or rule == "import-gap":
                 bounds = tuple(map(int, parts[2:6]))
                 detail = None
-            elif rule in {"brace", "var-local", "unused-import", "import-order", "debug-output"}:
+            elif rule in {"brace", "var-local", "unused-import", "import-order", "debug-output"} | TEAM_RULES:
                 bounds = tuple(map(int, parts[2:4]))
                 detail = ":".join(parts[4:])
             else:
@@ -191,10 +195,13 @@ def layout_findings(sources, additions, deleted_gaps, before_sources=None, *, pr
                 yield rule, f"{path}:{first}: Replace 'var' with the explicit type for local '{detail}'."
             continue
 
-        if rule == "sneaky-throws":
+        if rule in TEAM_RULES:
             first, last = bounds
-            if changed_region(first, last, changed, deleted):
-                yield rule, f"{path}:{first}: Remove @SneakyThrows. Declare the checked exception or handle it explicitly."
+            in_scope = rule != "start-cleanup" or "/worker/" in "/" + path
+            if rule == "test-resource-path":
+                in_scope = is_test_java(path)
+            if in_scope and changed_region(first, last, changed, deleted):
+                yield rule, f"{path}:{first}: {detail}"
             continue
 
         if rule == "empty-catch":
@@ -291,6 +298,7 @@ def report_findings(label, findings):
 
 def report_layout_sections(layout):
     sections = (
+        (TEAM_RULES, "Team rules"),
         ({"brace"}, "Control braces"),
         (FIELD_RULES, "Field spacing"),
         (BLOCK_GAP_MESSAGES, "Block spacing"),
@@ -347,8 +355,9 @@ def check_pr_format(repo, base, head):
     for path in sources:
         print(f"  {path}")
     whitespace = report_check("Java diff whitespace", ["git", "diff", "--check", revision_range, "--", "*.java"], repo)
+    mappers = report_mapper_comparisons(*pr_mapper_state(repo, revision_range, head_commit))
     if not sources:
-        return int(whitespace)
+        return int(whitespace or mappers)
 
     wrapping_findings = pr_violations(repo, base, head)
     wrapping = report_findings("Wrapped calls", wrapping_findings)
@@ -363,7 +372,47 @@ def check_pr_format(repo, base, head):
 
     parameters = check_parameters(repo, ["--between", base_commit, head_commit], additions, deleted_gaps)
     preview = report_qualifier_wraps(repo, changed_paths, additions=additions, sources=sources, require_tool=False)
-    return int(whitespace or wrapping or msg_failed or err_logs or layout_failed or parameters or preview)
+    return int(whitespace or mappers or wrapping or msg_failed or err_logs or layout_failed or parameters or preview)
+
+
+def mapper_comparison_lines(source):
+    """Return lines with SQL comparison operators written outside CDATA in a MyBatis mapper."""
+    if "<mapper" not in source:
+        return set()
+    spans = []
+    position = 0
+    for markup in XML_MARKUP.finditer(source):
+        spans.append((position, markup.start()))
+        position = markup.end()
+    spans.append((position, len(source)))
+    return {source.count("\n", 0, match.start()) + 1 for start, end in spans for match in SQL_COMPARISON.finditer(source, start, end)}
+
+
+def report_mapper_comparisons(sources, additions):
+    findings = []
+    for path, source in sorted(sources.items()):
+        for line in sorted(mapper_comparison_lines(source) & set(additions.get(path, ()))):
+            findings.append(f"{path}:{line}: Write this SQL comparison inside <![CDATA[ ... ]]>.")
+    return report_findings("MyBatis SQL comparisons", findings)
+
+
+def worktree_mapper_state(repo):
+    diff = git(repo, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
+               "--src-prefix=a/", "--dst-prefix=b/", "HEAD", "--", "*.xml")
+    additions, _ = java_diff_lines(diff, ".xml")
+    untracked = {path for path in git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", "*.xml").split("\0") if path}
+    paths = {path for path in additions.keys() | untracked if (repo / path).is_file()}
+    sources = {path: (repo / path).read_text(encoding="utf-8", errors="replace") for path in paths}
+    for path in untracked & paths:
+        additions[path] = range(1, sources[path].count("\n") + 2)
+    return sources, additions
+
+
+def pr_mapper_state(repo, revision_range, head_commit):
+    diff = git(repo, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
+               "--src-prefix=a/", "--dst-prefix=b/", revision_range, "--", "*.xml")
+    additions, _ = java_diff_lines(diff, ".xml")
+    return {path: git(repo, "show", f"{head_commit}:{path}") for path in additions}, additions
 
 
 def worktree_diff_state(repo, files):
@@ -400,8 +449,9 @@ def main():
     print(f"Changed Java files ({len(files)})")
     for path in files:
         print(f"  {path}")
+    mappers = report_mapper_comparisons(*worktree_mapper_state(repo))
     if not files:
-        return 0
+        return int(mappers)
 
     whitespace = report_check("Java diff whitespace", ["git", "diff", "--check", "HEAD", "--", "*.java"], repo)
     wrapping = report_check("Wrapped calls", [sys.executable, str(scripts / "check_java_call_wrap.py")], repo)
@@ -422,8 +472,8 @@ def main():
         print(error, file=sys.stderr)
         return 2
 
-    preview = report_qualifier_wraps(repo, files, additions=additions)
-    return int(whitespace or wrapping or messages or err_logs or layout_failed or parameters or preview)
+    preview = report_qualifier_wraps(repo, files, additions=additions, require_tool=False)
+    return int(whitespace or mappers or wrapping or messages or err_logs or layout_failed or parameters or preview)
 
 
 if __name__ == "__main__":

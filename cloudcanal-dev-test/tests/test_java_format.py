@@ -84,11 +84,11 @@ class JavaFormatTest(unittest.TestCase):
             self.assertEqual(historical.returncode, 1)
 
     def test_pr_blocks_only_unused_parameters_in_private_methods(self):
-        old = """class Example {
+        old = """public class Example {
     private void legacy(int unused) {}
 }
 """
-        new = old[:-2].replace("class Example {", "class Renamed {") + """    private int count(int unused, int used) {
+        new = old[:-2].replace("public class Example {", "public class Renamed {") + """    private int count(int unused, int used) {
         return unused() + used;
     }
 
@@ -129,7 +129,7 @@ class JavaFormatTest(unittest.TestCase):
             self.assertIn("Warning: Example.java:7: Renamed.route:", passed.stdout)
 
     def test_pr_static_final_spacing_checks_changed_production_fields(self):
-        original = """class Example {
+        original = """public class Example {
     private static final int LEGACY_FIRST = 1
             + 2
             + 3;
@@ -161,9 +161,9 @@ class JavaFormatTest(unittest.TestCase):
             base = git(repo, "rev-parse", "HEAD").strip()
             file.write_text(bad, encoding="utf-8")
             test_file.parent.mkdir(parents=True)
-            test_file.write_text("class ExampleTest {\n    static final int A = 1;\n    static final int B = 2;\n}\n", encoding="utf-8")
+            test_file.write_text("public class ExampleTest {\n    static final int A = 1;\n    static final int B = 2;\n}\n", encoding="utf-8")
             enum = file.with_name("Codes.java")
-            enum.write_text("enum Codes {\n    FIRST,\n    SECOND;\n}\n", encoding="utf-8")
+            enum.write_text("public enum Codes {\n    FIRST,\n    SECOND;\n}\n", encoding="utf-8")
             commit_changes(repo, "Change two field gaps and add compact fixtures")
             command = [sys.executable, str(CHECKER), "--repo", str(repo), "--base", base]
 
@@ -442,6 +442,202 @@ class JavaFormatTest(unittest.TestCase):
             partial = subprocess.run([*command, unstaged.name], capture_output=True, text=True)
             self.assertEqual(partial.returncode, 2)
             self.assertIn("unrecognized arguments", partial.stderr)
+
+    def test_team_rules_flag_only_new_violations(self):
+        old_writer = """package demo.worker;
+
+final class Writer {
+
+    void old() {
+        try {
+            run();
+        } catch (Exception e) {
+            log.error(e.getMessage());
+        }
+    }
+"""
+        new_methods = """
+    public void start() {
+        try {
+            open();
+        } catch (Exception e) {
+            close();
+            throw e;
+        }
+    }
+
+    void check(String text) {
+        if (!StringUtils.isBlank(text)) {
+            log.error("Text is set");
+        }
+
+        try {
+            run();
+        } catch (IllegalStateException ex) {
+            log.error(ex.getMessage());
+        }
+
+        try {
+            run();
+        } catch (IllegalStateException ex) {
+            log.error("Run failed", ex);
+        }
+    }
+"""
+        with TemporaryDirectory() as directory:
+            repo = Path(directory)
+            writer = repo / "src/main/java/demo/worker/Writer.java"
+            writer.parent.mkdir(parents=True)
+            git(repo, "init", "-q")
+            writer.write_text(old_writer + "}\n", encoding="utf-8")
+            commit_changes(repo, "Base with an existing package-private final class and message-only log")
+            writer.write_text(old_writer + new_methods + "}\n", encoding="utf-8")
+            (repo / "src/main/java/demo/worker/Added.java").write_text("package demo.worker;\n\nfinal class Added {\n}\n", encoding="utf-8")
+
+            lines = writer.read_text(encoding="utf-8").splitlines()
+            start_catch = lines.index("        } catch (Exception e) {", 10) + 1
+            negated = lines.index("        if (!StringUtils.isBlank(text)) {") + 1
+            message_only = lines.index("            log.error(ex.getMessage());") + 1
+            path = "src/main/java/demo/worker/"
+            expected = [
+                f"{path}Added.java:3: Make this top-level class public and keep it in its own file.",
+                f"{path}Added.java:3: Remove final from this top-level class. New classes stay non-final.",
+                f"{path}Writer.java:{start_catch}: Task start() failure ends the task process (TaskCoreApplication exits, Sidecar restarts it). "
+                "Remove the cleanup before rethrowing.",
+                f"{path}Writer.java:{negated}: Use StringUtils.isNotBlank(...) instead of negating the helper.",
+                f"{path}Writer.java:{message_only}: Pass the exception as the last argument, log.error(msg, e), so the stack trace is kept.",
+            ]
+
+            lint = subprocess.run([sys.executable, str(CHECKER), "--repo", str(repo)], capture_output=True, text=True)
+            self.assertEqual(lint.returncode, 1, lint.stdout + lint.stderr)
+            team = lint.stdout.split("Team rules failed\n", 1)[1].split("Control braces", 1)[0].splitlines()
+            self.assertEqual(sorted(team), expected)
+
+            base = git(repo, "rev-parse", "HEAD").strip()
+            commit_changes(repo, "Add the new code")
+            pr = subprocess.run([sys.executable, str(CHECKER), "--repo", str(repo), "--base", base], capture_output=True, text=True)
+            self.assertEqual(pr.returncode, 1, pr.stdout + pr.stderr)
+            pr_team = pr.stdout.split("Team rules failed\n", 1)[1].split("Control braces", 1)[0].splitlines()
+            self.assertEqual(sorted(pr_team), expected)
+
+    def test_test_resource_paths_flag_only_new_test_code(self):
+        old_test = """package demo;
+
+import java.io.File;
+
+public class ReaderTest {
+
+    File old() {
+        return new File(System.getProperty("user.dir") + "/src/test/resources/old.txt");
+    }
+"""
+        new_methods = """
+    File relative() {
+        return new File("src/test/resources/new.txt");
+    }
+
+    String root() {
+        return System.getProperty("user.dir");
+    }
+
+    Object classpath() {
+        return getClass().getResource("/new.txt") + System.getProperty("java.io.tmpdir");
+    }
+"""
+        production = """package demo;
+
+public class Paths {
+
+    String root() {
+        return System.getProperty("user.dir") + "/src/test/resources";
+    }
+}
+"""
+        with TemporaryDirectory() as directory:
+            repo = Path(directory)
+            test = repo / "src/test/java/demo/ReaderTest.java"
+            test.parent.mkdir(parents=True)
+            git(repo, "init", "-q")
+            test.write_text(old_test + "}\n", encoding="utf-8")
+            commit_changes(repo, "Base with an existing working-directory path")
+            test.write_text(old_test + new_methods + "}\n", encoding="utf-8")
+            (repo / "src/main/java/demo").mkdir(parents=True)
+            (repo / "src/main/java/demo/Paths.java").write_text(production, encoding="utf-8")
+
+            lines = test.read_text(encoding="utf-8").splitlines()
+            relative = lines.index('        return new File("src/test/resources/new.txt");') + 1
+            user_dir = lines.index('        return System.getProperty("user.dir");') + 1
+            message = ("Load test files with getClass().getResource(...) or getResourceAsStream(...). "
+                       "Paths from the working directory or user.dir break outside the module directory.")
+            expected = [
+                f"src/test/java/demo/ReaderTest.java:{relative}: {message}",
+                f"src/test/java/demo/ReaderTest.java:{user_dir}: {message}",
+            ]
+
+            lint = subprocess.run([sys.executable, str(CHECKER), "--repo", str(repo)], capture_output=True, text=True)
+            self.assertEqual(lint.returncode, 1, lint.stdout + lint.stderr)
+            team = lint.stdout.split("Team rules failed\n", 1)[1].split("Control braces", 1)[0].splitlines()
+            self.assertEqual(sorted(team), expected)
+
+            base = git(repo, "rev-parse", "HEAD").strip()
+            commit_changes(repo, "Add the new code")
+            pr = subprocess.run([sys.executable, str(CHECKER), "--repo", str(repo), "--base", base], capture_output=True, text=True)
+            self.assertEqual(pr.returncode, 1, pr.stdout + pr.stderr)
+            pr_team = pr.stdout.split("Team rules failed\n", 1)[1].split("Control braces", 1)[0].splitlines()
+            self.assertEqual(sorted(pr_team), expected)
+
+    def test_mapper_comparisons_must_use_cdata_on_changed_lines(self):
+        original = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="demo.JobMapper">
+    <select id="old">
+        select * from job where id &lt; #{id}
+    </select>
+</mapper>
+"""
+        changed = original.replace("</mapper>", """    <select id="escaped">
+        select * from job where id &gt;= #{id}
+    </select>
+    <select id="bare">
+        <if test="limit > 0">
+            select * from job where id > #{id}
+        </if>
+    </select>
+    <select id="wrapped">
+        select * from job where id <![CDATA[ <= ]]> #{id}
+    </select>
+</mapper>""")
+        with TemporaryDirectory() as directory:
+            repo = Path(directory)
+            mapper = repo / "src/main/resources/mapper/JobMapper.xml"
+            mapper.parent.mkdir(parents=True)
+            git(repo, "init", "-q")
+            mapper.write_text(original, encoding="utf-8")
+            (repo / "pom.xml").write_text("<project>\n    <a>1 > 0</a>\n</project>\n", encoding="utf-8")
+            commit_changes(repo, "Base mapper with an escaped comparison")
+            mapper.write_text(changed, encoding="utf-8")
+            (repo / "pom.xml").write_text("<project>\n    <a>2 > 0</a>\n</project>\n", encoding="utf-8")
+
+            lines = changed.splitlines()
+            escaped = lines.index("        select * from job where id &gt;= #{id}") + 1
+            bare = lines.index("            select * from job where id > #{id}") + 1
+            path = "src/main/resources/mapper/JobMapper.xml"
+            expected = [
+                f"{path}:{escaped}: Write this SQL comparison inside <![CDATA[ ... ]]>.",
+                f"{path}:{bare}: Write this SQL comparison inside <![CDATA[ ... ]]>.",
+            ]
+
+            result = subprocess.run([sys.executable, str(CHECKER), "--repo", str(repo)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            section = result.stdout.split("MyBatis SQL comparisons failed\n", 1)[1].splitlines()[:2]
+            self.assertEqual(section, expected)
+            self.assertNotIn("pom.xml:", result.stdout)
+
+            base = git(repo, "rev-parse", "HEAD").strip()
+            commit_changes(repo, "Add comparisons")
+            pr = subprocess.run([sys.executable, str(CHECKER), "--repo", str(repo), "--base", base], capture_output=True, text=True)
+            self.assertEqual(pr.returncode, 1, pr.stdout + pr.stderr)
+            self.assertEqual(pr.stdout.split("MyBatis SQL comparisons failed\n", 1)[1].splitlines()[:2], expected)
 
 
 if __name__ == "__main__":
