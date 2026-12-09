@@ -10,6 +10,8 @@
 - 反向合并 `dev`：按 [工作区规则](coding-workflow.md#workspace-rules) 逐仓库合并后跑 `check_dev_merges.py`。
 - 提测文档：在用户原稿上改，按 [提测文档](coding-workflow.md#update-the-manual-qa-document) 用 `check_qa_report.py` 校验。
 - Java 规范：按 [Java 格式与可读性](../skills/cc-java-format/SKILL.md) 边改边排；单独跑 IDEA 格式化前先列范围等确认；提交前只做只读检查。
+- 一个同步任务一个进程：Sidecar 用 `startTask.sh` 启动 `TaskCoreApplication`；停任务时 `stopTask.sh` 对进程发 `kill`，各组件的 `stop()` 在 JVM 关闭钩子里执行。`start()` 失败时进程 `System.exit(-1)`，Sidecar 按 Console 的状态重新拉起。
+- 停止路径上被打断只影响日志。不要为了少打日志加中断判断、`running` 判断或关闭标记。要防的是会让位点越过未写入数据的情况，例如写入车道里的中断不能交给跳错策略。停止时 `SystemExistUncaughtExceptionHandler` 被触发不会打断关闭钩子。
 - 改 Console 或槽位脚本后，在 `my-skills` 运行 `python3 -m unittest discover -s cloudcanal-console-automation/tests -p test_agent_corrections.py`。
 - 身份复核：Console 用已登录会话（Automation 用同槽 `login --save-cookie`），遇登录/SSO/身份复核停下交用户；Mini SSH 遇 Tailscale 复核用 Chrome 已有 Google 登录打开链接，需本人点击时把链接留给用户。
 - 全量/增量逐笔核对见 [验收规则与检查](../SKILL.md#acceptance-rules-and-checks)。
