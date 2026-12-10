@@ -27,7 +27,23 @@ python3 scripts/check_console_jobs.py stopped-test-job --origin "$CONSOLE_ORIGIN
   --job-id "$JOB_ID" "$directory/stopped-query.json"
 ```
 
-Report job ID, incremental task IDs, and final states (or blocker + last observed state). For deployed slots, continue at [Release and handoff](mini-release.md#release-and-handoff).
+If the user asks to release the Worker's resource allocation, re-query the owned test job. For a sync or short-term sync migration in `INCRE` or `CATCH_UP`, detach the stopped incremental task if it still has a Worker. Use the Console's **Detach Task** action (摘除任务) in page mode, or the Console automation CLI:
+
+```sh
+python3 ../cloudcanal-console-automation/scripts/create_datajob.py detach-incre-task \
+  --base-url "$CONSOLE_ORIGIN" --cookie-file "$COOKIE_FILE" --job-id "$JOB_ID"
+```
+
+The CLI posts `{jobId}` to `/cloudcanal/console/api/v1/inner/datajob/detachincretask`. Query until the async `INCRE_TASK_DETACH` operation shows `SUCCESS` and the same incremental task reports `workerId: null`. If the task is already detached, use its current query response. Save that response with `workerId` retained:
+
+```sh
+python3 scripts/check_console_jobs.py stopped-test-job --require-detached \
+  --origin "$CONSOLE_ORIGIN" --job-id "$JOB_ID" "$directory/detached-query.json"
+```
+
+Compare any persisted `taskPosition` before and after. To resume a detached incremental task later, use `attach-incre-task`. Mounting reactivates the job FSM.
+
+Report job ID, incremental task IDs, final states, and whether the requested detach succeeded. For deployed slots, continue at [Release and handoff](mini-release.md#release-and-handoff).
 
 ## Existing jobs and connection tests
 

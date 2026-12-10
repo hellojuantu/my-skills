@@ -26,7 +26,7 @@ Route specialized work:
 2. **Edit**: Follow [coding workflow](references/coding-workflow.md) and [cc-java-format](skills/cc-java-format/SKILL.md). Inspect callers before editing shared logic.
 3. **Build & test**: Build only on Air/Pro (e.g., Gradle `assemble`, Maven `-Dmaven.test.skip=true package`). After dependency version changes, follow [IDEA local dependencies](references/idea-dependencies.md). Run unit/component/JDBC tests on Mini. For deploys, claim one free slot via [Slot release](references/mini-release.md); if all slots are occupied, list holders and wait for user choice.
 4. **Accept**: For datasource/driver changes, run [CloudCanal slot connection check](../datasource-lab/SKILL.md#cloudcanal-slot-connection-check) and record results in the [Mini CHECK report](../datasource-lab/references/check-report.md). For jobs, save redacted `create.json` + post-start `query.json`, verify with `python3 scripts/check_console_jobs.py api-job "$directory" "$directory/query.json"`, and perform native target read-back (use [Page evidence](references/browser-job.md) only when asked). On Tailscale SSH checks, follow [Mini SSH identity check](skills/cc-setup/SKILL.md#mini-ssh-identity-check). On API failures, record the API, job ID, raw error, and unfinished step.
-5. **Close**: Stop newly created incremental acceptance jobs via [Stop a new incremental acceptance job](references/browser-job.md#stop-a-new-incremental-acceptance-job). Report Console entry, job ID, API state, target read-back, and (if deployed) repo SHAs, slot, and loaded JAR checksums.
+5. **Close**: [Stop newly created incremental acceptance jobs and detach them when requested](references/browser-job.md#stop-a-new-incremental-acceptance-job). Report Console entry, job ID, API state, target read-back, and (if deployed) repo SHAs, slot, and loaded JAR checksums.
 
 ## Acceptance rules and checks
 
@@ -34,6 +34,10 @@ Route specialized work:
 - Use each slot's own `login --save-cookie` session (or the already logged-in browser when page actions are requested). Hand login/SSO/identity prompts to the user verbatim.
 - Compare full and incremental results row-by-row on identical business values; verify timestamps with `scripts/check_console_jobs.py phase-readback` ([Compare full and incremental rows](references/browser-job.md#compare-full-and-incremental-rows)).
 - Verify evidence with `scripts/check_console_jobs.py` (`api-job`, `browser-job`, `fresh-check`, `stopped-test-job`). A Console E2E report requires this round's job ID; a component test must state the actual read and write stages reached.
+
+| Closeout rule | Enforced by |
+| --- | --- |
+| A requested detach must leave the stopped incremental task without a Worker assignment. | `scripts/check_console_jobs.py stopped-test-job --require-detached` |
 
 ## Check a data path
 

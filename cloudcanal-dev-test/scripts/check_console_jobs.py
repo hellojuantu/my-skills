@@ -312,7 +312,7 @@ def check_browser_job(directory, query):
     print(f"Browser creation, detail and started-task evidence match job {job_id}")
 
 
-def check_stopped_test_job(query, origin_url, job_id):
+def check_stopped_test_job(query, origin_url, job_id, require_detached=False):
     job = response_data(read_snapshot(query), query, console_origin(origin_url), QUERY_JOB)
     if required_id(job, "dataJobId", query) != job_id:
         raise ValueError(f"{query}: capture queryjob for the new test job {job_id}")
@@ -327,12 +327,18 @@ def check_stopped_test_job(query, origin_url, job_id):
             status = task_status(task, where)
             if status != "STOP":
                 raise ValueError(f"{where} is {status}. Stop the test job and query again until STOP")
+            if require_detached:
+                if "workerId" not in task:
+                    raise ValueError(f"{where}: capture workerId from queryjob, including null")
+                if task["workerId"] is not None:
+                    raise ValueError(f"{where}: use detach-incre-task, then query again until workerId is null")
             increment_ids.append(str(task_id))
     if not increment_ids:
         raise ValueError(f"job {job_id}: expected an INCREMENT task. Check the test job ID and its dataTasks")
     if job.get("fsmActive") is not False:
         raise ValueError(f"job {job_id}: query the stopped job again and capture fsmActive=false")
-    print(f"job {job_id}: fsmActive=false, INCREMENT tasks {', '.join(increment_ids)} STOP")
+    worker_state = ", workerId=null" if require_detached else ""
+    print(f"job {job_id}: fsmActive=false, INCREMENT tasks {', '.join(increment_ids)} STOP{worker_state}")
 
 
 def readback_seconds(text, where):
@@ -436,6 +442,7 @@ def main():
     stopped = commands.add_parser("stopped-test-job", help="Check a new incremental test job after stopping it")
     stopped.add_argument("--origin", required=True, help="Console origin used to create the test job")
     stopped.add_argument("--job-id", type=int, required=True, help="Job ID returned when creating the test job")
+    stopped.add_argument("--require-detached", action="store_true", help="Also require workerId=null for each INCREMENT task")
     stopped.add_argument("query", type=Path, help="Query-job requestUrl and response data captured after stop")
     fresh = commands.add_parser("fresh-check", help="Check the completion of a replayed or newly created CHECK job")
     fresh.add_argument("after", type=Path)
@@ -455,7 +462,7 @@ def main():
         elif args.command == "browser-job":
             check_browser_job(args.directory, args.query)
         elif args.command == "stopped-test-job":
-            check_stopped_test_job(args.query, args.origin, args.job_id)
+            check_stopped_test_job(args.query, args.origin, args.job_id, args.require_detached)
         elif args.command == "phase-readback":
             check_phase_readback(args.tsv, args.expect)
         else:
