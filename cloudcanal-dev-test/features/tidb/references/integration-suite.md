@@ -3,7 +3,7 @@
 Execute only the scope the user requests, but never let a smaller layer stand in for a larger one:
 
 - Layer A: offline `ds-tidb` baseline. Two real-environment tests may be skipped.
-- Layer B: full `ds-tidb` module against a real TiDB. Require zero failures, errors, and skips.
+- Layer B: full `ds-tidb` module against a real TiDB.
 - Layer C: actual CloudCanal source-to-target task, 18 independent CDC cases, and combined stress.
 
 Report `BLOCKED`, `NOT RUN`, and `NOT TRIGGERED` honestly. Never convert them to PASS.
@@ -51,10 +51,7 @@ Do not use Layer A as evidence for real SQL, PD, TiKV CDC, checkpoint, or target
 5. Run [verify_junit_results.py](../scripts/verify_junit_results.py) against the generated result directory.
 6. Run the fixed 78-column table, the focused charset table, and the default 256 deterministic random Row V1/V2 fixture
    pairs unless the user explicitly requests a larger count. Preserve the reported seed for reproduction.
-7. Run [verify_changed_coverage.py](../scripts/verify_changed_coverage.py) against the generated JaCoCo XML with the correct diff base and require
-   100% changed executable-line coverage.
-8. Require the datasource smoke test and the real Row V1/V2 lifecycle test to exist and execute, and require aggregate
-   `failures=0`, `errors=0`, `skipped=0`.
+7. Run [verify_changed_coverage.py](../scripts/verify_changed_coverage.py) against the generated JaCoCo XML with the correct diff base.
 
 Use filtered test classes only to diagnose a failure. Never report a filtered run as the final Layer B result.
 

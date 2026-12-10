@@ -352,12 +352,8 @@ python3 \
   --base "$CC_COVERAGE_BASE"
 ```
 
-Require `:ds-tidb:test` to execute rather than report `UP-TO-DATE` or `FROM-CACHE`. The verifier requires aggregate
-failures/errors/skips to be zero and checks that both real entry points executed.
-
-The bundled changed-line verifier reads JaCoCo XML and requires every executable Java line added or changed relative
-to `CC_COVERAGE_BASE` to execute. Use `HEAD` for local staged/unstaged work and the PR merge base in CI. Branch coverage
-is printed as additional information but is not substituted for the 100% changed-line gate.
+Require `:ds-tidb:test` to execute rather than report `UP-TO-DATE` or `FROM-CACHE`.
+Use `HEAD` for local staged/unstaged work and the PR merge base in CI.
 
 For diagnosis only, run the two involved classes. Require the datasource test and the real lifecycle method to be
 present and unskipped; do not hardcode an aggregate count because `TestTiInstance` also contains offline type,

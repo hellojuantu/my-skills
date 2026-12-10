@@ -67,7 +67,7 @@ class JobConsole(ConsoleClient):
         elif path == datajob.UPDATE_TRANSFER_OBJECT_PATH:
             self.edit = payload
             result = None
-        elif path == datajob.START_JOB_PATH:
+        elif path in (datajob.START_JOB_PATH, datajob.ACTIVE_FSM_PATH):
             assert payload == {"jobId": 21, "dataJobName": "orders"}
             assert self.job["lifeCycleState"] == "CREATED"
             result = None
@@ -215,6 +215,49 @@ class JobMutationTest(unittest.TestCase):
             self.create("--skip-precheck", "--start-after-create")
         self.assertIn("id=21", stdout.getvalue())
         self.assertNotIn(datajob.START_JOB_PATH, self.client.requests)
+
+    def test_create_then_start_activates_a_new_fsm(self):
+        self.client.states = [{
+            "lifeCycleState": "CREATED", "consoleTaskState": "SUCCESS",
+            "fsmActive": False, "dataTaskState": "INIT", "dataTasks": [],
+        }]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, self.create("--skip-precheck", "--start-after-create"))
+        self.assertIn(datajob.ACTIVE_FSM_PATH, self.client.requests)
+        self.assertNotIn(datajob.START_JOB_PATH, self.client.requests)
+
+    def test_start_helpers_cannot_bypass_first_activation_with_a_known_name(self):
+        self.client.job.update({"fsmActive": False, "dataTaskState": "INIT", "lifeCycleState": "CREATED"})
+        actions = (
+            lambda: datajob.start_job(self.client, 21),
+            lambda: datajob.operate_job(self.client, "start", 21, "orders"),
+            lambda: datajob.operate_job(self.client, "start", 21, "orders", dry_run=True),
+        )
+        for action in actions:
+            with self.subTest(action=action), contextlib.redirect_stdout(io.StringIO()):
+                self.client.requests = []
+                with self.assertRaisesRegex(ValueError, "continue-job"):
+                    action()
+                self.assertNotIn(datajob.START_JOB_PATH, self.client.requests)
+                self.assertNotIn(datajob.START_BATCH_PATH, self.client.requests)
+
+    def test_batch_start_validates_every_job_before_posting(self):
+        requests = []
+
+        def respond(path, payload):
+            requests.append(path)
+            if path == datajob.QUERY_JOB_PATH:
+                return {"code": "1", "data": {
+                    "dataJobName": "orders", "fsmActive": False,
+                    "dataTaskState": "INCREMENT" if payload["jobId"] == 21 else "INIT",
+                }}
+            return {"code": "1", "data": None}
+
+        with patch.object(self.client, "post_json", side_effect=respond), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(ValueError, "continue-job"):
+                datajob.operate_jobs(self.client, "start", [21, 22])
+        self.assertNotIn(datajob.START_JOB_PATH, requests)
+        self.assertNotIn(datajob.START_BATCH_PATH, requests)
 
     def start(self):
         args = self.parser.parse_args(["start-job", "--job-id", "21"])
