@@ -13,7 +13,7 @@ Rerun after changing `change_claim`, `acquire_claim`, `slot_lock`, or how `statu
 
 ## How to run
 
-1. Source-to-model check (also runs in CI):
+1. Source-to-model check:
    `python3 cloudcanal-dev-test/skills/verify-slot-claim/scripts/code_matches_model.py`
 2. Model check via `/statechart` on `cloudcanal-dev-test/skills/verify-slot-claim/model/SlotClaim.tla` (chart wording in `view.mjs`):
    - `SlotClaim.cfg` (`CheckIds = TRUE`) must pass.

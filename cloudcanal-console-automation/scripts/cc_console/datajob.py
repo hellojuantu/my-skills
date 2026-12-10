@@ -1000,8 +1000,11 @@ def create_datajob_cmd(args, client):
     data_job_id = success_data(client, response, "create data job")
     print("Data job created, id=" + str(data_job_id))
     if args.start_after_create:
-        wait_job_creation(client, data_job_id, args.start_timeout_seconds)
-        start_job(client, data_job_id)
+        job = wait_job_creation(client, data_job_id, args.start_timeout_seconds)
+        if needs_first_activation(job):
+            active_fsm_job(client, data_job_id)
+        else:
+            start_job(client, data_job_id)
     return 0
 
 
@@ -1078,11 +1081,17 @@ def parse_id_list(values, name):
     return result
 
 
-def job_action_payload(client, job_id, data_job_name=None):
+def job_action_payload(client, job_id, data_job_name=None, *, action=None):
     parsed_job_id = parse_int(job_id, "jobId")
     name = data_job_name
-    if not name:
-        name = job_name(query_job(client, parsed_job_id))
+    if action == "start" or not name:
+        job = query_job(client, parsed_job_id)
+        if action == "start" and needs_first_activation(job):
+            raise ValueError(
+                "Job " + str(parsed_job_id) + " has never been activated (fsmActive=false, INIT); "
+                "run continue-job for the first FSM activation, then use start-job to resume after a stop"
+            )
+        name = name or job_name(job)
     if not name:
         raise ValueError("dataJobName not found for jobId " + str(parsed_job_id))
     return {"jobId": parsed_job_id, "dataJobName": name}
@@ -1099,13 +1108,14 @@ DELETE_BUSY_TASK_STATUSES = {"WAIT_START", "RUNNING"}
 DELETE_READY_WAIT_SECONDS = 30
 
 
-def job_action_result(client, action, job_id, data_job_name=None):
+def job_action_result(client, action, job_id, data_job_name=None, dry_run=False):
     if action not in JOB_ACTIONS:
         raise ValueError("unsupported job action: " + str(action))
     path, _batch_path, _done, label = JOB_ACTIONS[action]
-    payload = job_action_payload(client, job_id, data_job_name)
-    response = client.post_json(path, payload)
-    success_data(client, response, label)
+    payload = job_action_payload(client, job_id, data_job_name, action=action)
+    if not dry_run:
+        response = client.post_json(path, payload)
+        success_data(client, response, label)
     return {"path": path, "payload": payload}
 
 
@@ -1113,12 +1123,11 @@ def operate_job(client, action, job_id, data_job_name=None, dry_run=False):
     if action not in JOB_ACTIONS:
         raise ValueError("unsupported job action: " + str(action))
     path, _batch_path, done, label = JOB_ACTIONS[action]
-    payload = job_action_payload(client, job_id, data_job_name)
+    result = job_action_result(client, action, job_id, data_job_name, dry_run)
     if dry_run:
-        print_json({"path": path, "payload": payload})
+        print_json(result)
         return None
-    job_action_result(client, action, job_id, data_job_name)
-    print("Data job " + done + ", id=" + str(payload["jobId"]))
+    print("Data job " + done + ", id=" + str(result["payload"]["jobId"]))
     return None
 
 
@@ -1132,7 +1141,7 @@ def operate_jobs(client, action, job_ids, dry_run=False):
             operate_job(client, action, job_id, dry_run=dry_run)
         return None
 
-    payload = [job_action_payload(client, job_id) for job_id in ids]
+    payload = [job_action_payload(client, job_id, action=action) for job_id in ids]
     if dry_run:
         print_json({"path": batch_path, "payload": payload})
         return None
@@ -1451,14 +1460,7 @@ def needs_first_activation(job):
 
 
 def start_datajob_cmd(args, client):
-    job = query_job(client, parse_int(args.job_id, "jobId"))
-    if needs_first_activation(job):
-        raise ValueError(
-            "Job " + str(args.job_id) + " has never been activated (fsmActive=false, INIT); "
-            "run continue-job for the first FSM activation, then use start-job to resume after a stop"
-        )
-
-    operate_job(client, "start", args.job_id, getattr(args, "job_name", None) or job_name(job), getattr(args, "dry_run", False))
+    operate_job(client, "start", args.job_id, getattr(args, "job_name", None), getattr(args, "dry_run", False))
     return 0
 
 
