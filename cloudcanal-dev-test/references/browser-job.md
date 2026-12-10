@@ -34,7 +34,7 @@ python3 ../cloudcanal-console-automation/scripts/create_datajob.py detach-incre-
   --base-url "$CONSOLE_ORIGIN" --cookie-file "$COOKIE_FILE" --job-id "$JOB_ID"
 ```
 
-The CLI posts `{jobId}` to `/cloudcanal/console/api/v1/inner/datajob/detachincretask`. Query until the async `INCRE_TASK_DETACH` operation shows `SUCCESS` and the same incremental task reports `workerId: null`. If the task is already detached, use its current query response. Save that response with `workerId` retained:
+Query until the async `INCRE_TASK_DETACH` operation shows `SUCCESS` and the same incremental task reports `workerId: null`. If the task is already detached, use its current query response. Save that response with `workerId` retained:
 
 ```sh
 python3 scripts/check_console_jobs.py stopped-test-job --require-detached \

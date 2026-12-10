@@ -23,6 +23,8 @@ TEST_STATUS = re.compile(r"\s*【[^】]+】\s*$")
 INLINE_CODE = re.compile(r"(?<![\\`])(`+)(?!`)([^\n]*?)(?<!`)\1(?!`)")
 CONFIG_LABEL = re.compile(r"(?:任务|作业)(?:配置|参数)[ \t]*(?:为|[:：])?[ \t]*$")
 CONFIG_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*[ \t]*=(?![=>]).*")
+RELEASE_NOTE = ("修复", "优化", "支持", "开放")
+QUERY = re.compile(r"(?<![A-Za-z])(?:SELECT|INSERT|UPDATE|CREATE)(?![A-Za-z])", re.IGNORECASE)
 
 
 def visible_text(source):
@@ -33,6 +35,10 @@ def visible_text(source):
         if fence:
             if marker and marker[1].startswith(fence) and not marker[2].strip():
                 fence = ""
+            elif line.lstrip().startswith("#"):
+                lines.append(line.replace("#", " ", 1))
+            else:
+                lines.append(line)
         elif marker:
             fence = marker[1]
         else:
@@ -69,6 +75,17 @@ def background_fields(text):
     environment = next(((match, body) for match, body in items if field(match[1])[0] == "环境"), None)
     branches = [field(item) for item in child_bullets(*environment)] if environment else []
     return fields, branches
+
+
+def release_note_line(item):
+    text = item.strip().rstrip("。.")
+    if text.startswith("修复"):
+        return text.endswith("问题")
+    return text.startswith(RELEASE_NOTE[1:])
+
+
+def tester_procedure(body):
+    return "期望" in body and QUERY.search(body)
 
 
 def problems(report, template, version):
@@ -112,7 +129,18 @@ def problems(report, template, version):
         errors.append("Remove done markers from 需求; record test status under 测试.")
     if not requirements or requirements != tests:
         errors.append("Repeat the 需求 bullets in the same order as the top-level 测试 bullets.")
+    for item in requirements:
+        if not release_note_line(item):
+            errors.append(
+                "Write "
+                + item
+                + " as a release-note line: 修复…问题, 优化…, 支持…, or 开放…."
+            )
     for match, body in test_blocks:
+        if not tester_procedure(body):
+            errors.append(
+                "Write preparation, the task, a query, and 期望 under " + match[1].strip() + "."
+            )
         if not child_bullets(match, body):
             errors.append(f"Add a test result or pending case under {match[1].strip()}.")
     for line in test_section.splitlines():

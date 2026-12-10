@@ -9,7 +9,7 @@ All CloudCanal test databases and one-off reproductions live on Mini under `~/da
 
 ## Manual install on Mini
 
-Reuse a verified MotherData instance first, install via MotherData template second (`http://<mini-host>:8765`), and install manually only when `python3 scripts/check-deployment-route.py http://<mini-host>:8765 <engine>` exits `0` (`1` = use MotherData template; `2` = fix args). Check Mini ports/disk first, record `labRecord` in `host-locations.json` and credentials in `private/connections.local.json` (`0600`), then verify connectivity and register on an authorized CloudCanal slot.
+Reuse a verified MotherData instance first, install via MotherData template second (`http://<mini-host>:8765`), and install manually only when `python3 scripts/check-deployment-route.py http://<mini-host>:8765 <engine>` exits `0`. Check Mini ports/disk first, record `labRecord` in `host-locations.json` and credentials in `private/connections.local.json` (`0600`), then verify connectivity and register on an authorized CloudCanal slot.
 
 To upgrade MotherData, follow [Publish master to Mini](skills/lab-motherdata-deploy/SKILL.md) and check `scripts/check-service.py` before/after. Ask user confirmation on exact objects before uninstalling databases or removing volumes/images.
 

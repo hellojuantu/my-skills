@@ -29,15 +29,21 @@ REPORT = """\
 
 ## 需求
 
-- 修复同步漏读
+- 修复同步漏读的问题
+- 优化扫描速度
 - 支持 0 秒间隔
+- 开放新链路
 
 ## 测试
 
-- 修复同步漏读【done】
-  - 实库逐条对账通过。
+- 修复同步漏读的问题【done】
+  - 准备源表并 INSERT 一行。建全量加增量任务。执行 SELECT id FROM t。期望目标行数与源端一致。
+- 优化扫描速度
+  - 准备源表并 INSERT 一行。建任务。执行 SELECT id FROM t。期望扫描不读全表。
 - 支持 0 秒间隔
-  - 待执行压力测试。
+  - 待测。将间隔设为 0 秒后 INSERT 一行。执行 SELECT id FROM t。期望下一次同步后目标能读到该行。
+- 开放新链路
+  - 准备源表并 INSERT 一行。建该链路的任务。执行 SELECT id FROM t。期望目标出现该行。
 """
 
 
@@ -96,8 +102,8 @@ class QaReportCheck(unittest.TestCase):
     def test_rejects_done_in_requirements(self):
         for marker in ("【done】", " done", "【客户done】"):
             with self.subTest(marker=marker):
-                report = REPORT.replace("- 修复同步漏读\n", f"- 修复同步漏读{marker}\n", 1)
-                report = report.replace("- 修复同步漏读【done】\n", f"- 修复同步漏读{marker}\n", 1)
+                report = REPORT.replace("- 修复同步漏读的问题\n", f"- 修复同步漏读的问题{marker}\n", 1)
+                report = report.replace("- 修复同步漏读的问题【done】\n", f"- 修复同步漏读的问题{marker}\n", 1)
                 result = self.check(report, "--version", "6.7.0.1")
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("Remove done markers from 需求", result.stderr)
@@ -113,13 +119,13 @@ class QaReportCheck(unittest.TestCase):
                 self.assertIn("repository branches under 环境", result.stderr)
 
     def test_rejects_test_item_with_no_result_or_pending_case(self):
-        result = self.check(REPORT.replace("  - 实库逐条对账通过。\n", "", 1))
+        result = self.check(REPORT.replace("  - 准备源表并 INSERT 一行。建全量加增量任务。执行 SELECT id FROM t。期望目标行数与源端一致。\n", "", 1))
         self.assertEqual(result.returncode, 1)
-        self.assertIn("修复同步漏读", result.stderr)
+        self.assertIn("修复同步漏读的问题", result.stderr)
         self.assertIn("result or pending", result.stderr)
 
     def test_rejects_test_bullets_in_different_order(self):
-        report = REPORT.replace("- 修复同步漏读\n- 支持 0 秒间隔", "- 支持 0 秒间隔\n- 修复同步漏读", 1)
+        report = REPORT.replace("- 修复同步漏读的问题\n- 优化扫描速度", "- 优化扫描速度\n- 修复同步漏读的问题", 1)
         result = self.check(report)
         self.assertEqual(result.returncode, 1)
         self.assertIn("in the same order", result.stderr)
@@ -139,17 +145,45 @@ class QaReportCheck(unittest.TestCase):
         ):
             with self.subTest(inline=inline):
                 report = REPORT.replace(
-                    "实库逐条对账通过。",
-                    f"实库逐条对账通过。{label}{inline}。",
+                    "期望目标行数与源端一致。",
+                    f"期望目标行数与源端一致。{label}{inline}。",
                 )
                 result = self.check(report)
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertIn(f"Write {assignment} as plain text in 测试", result.stderr)
 
+    def test_accepts_query_verb_touching_han_or_inside_a_fence(self):
+        glued = REPORT.replace(
+            "  - 准备源表并 INSERT 一行。建全量加增量任务。执行 SELECT id FROM t。期望目标行数与源端一致。\n",
+            "  - 期望SELECT\n",
+            1,
+        )
+        result = self.check(glued)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        fenced = REPORT.replace(
+            "  - 准备源表并 INSERT 一行。建全量加增量任务。执行 SELECT id FROM t。期望目标行数与源端一致。\n",
+            "  - 建任务后执行查询，期望目标行数与源端一致。\n\n    ```sql\n    SELECT id FROM t\n    ```\n",
+            1,
+        )
+        result = self.check(fenced)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_wording_outside_the_release_note(self):
+        report = REPORT.replace("- 修复同步漏读的问题\n", "- 修复同步漏读\n", 1)
+        report = report.replace(
+            "  - 准备源表并 INSERT 一行。建全量加增量任务。执行 SELECT id FROM t。期望目标行数与源端一致。\n",
+            "  - 实库逐条对账通过。\n",
+            1,
+        )
+        result = self.check(report, "--version", "6.7.0.1")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("修复…问题, 优化…, 支持…, or 开放…", result.stderr)
+        self.assertIn("preparation, the task, a query, and 期望", result.stderr)
+
     def test_accepts_plain_job_parameters_and_code_examples(self):
         report = REPORT.replace(
-            "实库逐条对账通过。",
-            "实库逐条对账通过。任务配置为 useTypedField=true，核对 SQL 条件 `id=1`、`t.id = 1`，"
+            "期望目标行数与源端一致。",
+            "期望目标行数与源端一致。任务配置为 useTypedField=true，核对 SQL 条件 `id=1`、`t.id = 1`，"
             "脱敏函数为 `x=>x+1`。",
         )
         report += "  - 环境示例\n\n    ```sh\n    useTypedField=true\n    ```\n"
