@@ -41,7 +41,9 @@ python3 scripts/check_console_jobs.py stopped-test-job --require-detached \
   --origin "$CONSOLE_ORIGIN" --job-id "$JOB_ID" "$directory/detached-query.json"
 ```
 
-Compare any persisted `taskPosition` before and after. To resume a detached incremental task later, use `attach-incre-task`. Mounting reactivates the job FSM.
+Compare any persisted `taskPosition` before and after. To resume later, call `attach-incre-task` and query until the same `INCREMENT` task has a Worker. The attach operation can set `fsmActive=true` while the subtask stays `STOP`. If it stays `STOP`, call `start-job` using the same job ID.
+
+Query until that task is `RUNNING`. If you have the original creation receipt, verify the new query using `check_console_jobs.py api-job --running-increment-id "$TASK_ID" "$directory" "$directory/resumed-query.json"`. Once the reader is ready, write a fresh marker at the source and read it back directly from the target.
 
 Report job ID, incremental task IDs, final states, and whether the requested detach succeeded. For deployed slots, continue at [Release and handoff](mini-release.md#release-and-handoff).
 
