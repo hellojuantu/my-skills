@@ -12,6 +12,29 @@ JUNIT_SCRIPT = DEV_TEST / "skills" / "tidb" / "cdc-integration" / "scripts" / "v
 
 
 class TidbScriptsTest(unittest.TestCase):
+    def test_junit_rejects_case_outcomes_hidden_by_zero_summary(self):
+        required = (
+            '<testcase classname="com.clougence.cloudcanal.tidb.TiDBDsFactoryTest" '
+            'name="shouldCreateConfiguredTiDBDataSource"/>',
+            '<testcase classname="com.clougence.cloudcanal.tidb.worker.reader.incre_new.TestTiInstance" '
+            'name="shouldDecodeAllPhysicalTypesIdenticallyFromRealRowV1AndV2Cdc"/>',
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "TEST-Results.xml"
+            for outcome in ("failure", "error", "skipped"):
+                with self.subTest(outcome=outcome):
+                    report.write_text(
+                        '<testsuite tests="3" failures="0" errors="0" skipped="0">'
+                        + "".join(required)
+                        + f'<testcase classname="Extra" name="broken"><{outcome}/></testcase>'
+                        + '</testsuite>', encoding="utf-8",
+                    )
+                    result = subprocess.run(
+                        [sys.executable, str(JUNIT_SCRIPT), tmp], capture_output=True, text=True,
+                    )
+                    self.assertEqual(1, result.returncode, result.stdout)
+                    self.assertIn("summary", result.stderr)
+
     def test_scan_cloudcanal_logs_respects_line_offset(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "TASK_INCREMENT.log"

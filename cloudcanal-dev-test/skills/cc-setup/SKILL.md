@@ -29,4 +29,4 @@ Host <MINI_SSH_HOST>
 
 ## Link the skills
 
-From repo root, run `sh cloudcanal-dev-test/skills/cc-setup/scripts/link-skills.sh` to link `pstack`, `cloudcanal-dev-test`, `datasource-lab`, `cloudcanal-console-automation`, and `juantu-mode` into `~/.codex/skills/`. For Cursor, symlink the user skill directory to `my-skills/juantu-mode` (no copy). Start a new chat to load them, then follow [Workspace rules](../../references/coding-workflow.md#workspace-rules) and [codex-setup](../../../codex-setup/SKILL.md).
+From repo root, run `sh cloudcanal-dev-test/skills/cc-setup/scripts/link-skills.sh`. For Cursor, symlink the user skill directory to `my-skills/juantu-mode` (no copy). Start a new chat to load them, then follow [Workspace rules](../../references/coding-workflow.md#workspace-rules) and [codex-setup](../../../codex-setup/SKILL.md).

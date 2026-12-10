@@ -10,7 +10,8 @@ Use Console frontend APIs via `scripts/create_datajob.py --help` (`doctor [--che
 ## Lifecycle
 
 - Login encrypts with `sm-crypto` (`SM_CRYPTO_NODE_MODULE_DIR` or `CLOUDCANAL_WEB_DIR`); store `0600` cookie files outside the repo per Mini slot origin. Hand login/SSO/identity prompts to the user.
-- Preview writes with `--dry-run`; wait for async `DATA_JOB_CREATE` before starting; use `continue-job` for first FSM activation (`start-job` enforces this and refuses unactivated jobs).
+- Preview writes with `--dry-run`; wait for async `DATA_JOB_CREATE` before starting.
+- For a saved CLI handoff, run `python3 scripts/check_job_plan.py HANDOFF_JSON`.
 - For unwrapped endpoints, inspect `clouddm-web` with `list-services`, audit with `scripts/audit_frontend_parity.py` and `scripts/audit_frontend_datasource_types.py`, and call via `call-service --dry-run`.
 - Job operations never check or release slot claims ([Mini release](../cloudcanal-dev-test/references/mini-release.md)).
 
