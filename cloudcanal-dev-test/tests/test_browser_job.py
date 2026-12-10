@@ -201,6 +201,29 @@ class StoppedTestJobTest(unittest.TestCase):
                     self.assertEqual(result.returncode, exit_code, result.stderr)
                     self.assertIn(message, result.stdout + result.stderr)
 
+    def test_detach_check_rejects_mounted_stop_receipts(self):
+        # Mini 01 jobs 88 and 92 kept Worker 1 after stop and reported null after detach.
+        console = "http://mini:8111"
+        with tempfile.TemporaryDirectory() as temporary:
+            receipt = Path(temporary) / "query.json"
+            for job_id, task_id in ((88, 115), (92, 120)):
+                command = [sys.executable, str(GATE), "stopped-test-job", "--origin", console,
+                           "--job-id", str(job_id), str(receipt)]
+                increment = {"dataTaskId": task_id, "dataTaskType": "INCREMENT", "dataTaskStatus": "STOP"}
+                for assignment, expected, message in (
+                    ({"workerId": 1}, 1, "use detach-incre-task"),
+                    ({}, 1, "capture workerId from queryjob"),
+                    ({"workerId": None}, 0, "workerId=null"),
+                ):
+                    with self.subTest(job_id=job_id, assignment=assignment):
+                        data = {"dataJobId": job_id, "fsmActive": False, "dataTasks": [{**increment, **assignment}]}
+                        receipt.write_text(json.dumps({"requestUrl": console + QUERY, "data": data}))
+                        stopped = subprocess.run(command, capture_output=True, text=True)
+                        self.assertEqual(stopped.returncode, 0, stopped.stderr)
+                        detached = subprocess.run(command + ["--require-detached"], capture_output=True, text=True)
+                        self.assertEqual(detached.returncode, expected, detached.stderr)
+                        self.assertIn(message, detached.stdout + detached.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
