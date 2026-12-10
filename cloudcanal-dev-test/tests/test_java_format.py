@@ -639,6 +639,93 @@ public class Paths {
             self.assertEqual(pr.returncode, 1, pr.stdout + pr.stderr)
             self.assertEqual(pr.stdout.split("MyBatis SQL comparisons failed\n", 1)[1].splitlines()[:2], expected)
 
+    def test_redis_resume_boolean_and_resolve_names_fail_on_new_lines(self):
+        # cloudcanal a021b5a69e called reconnectUnlessStopped only under !.
+        source = """package demo;
+
+import java.nio.file.Path;
+
+public class RedisSocketReplicator {
+
+    private boolean reconnectUnlessStopped(Object fullResync) {
+        return true;
+    }
+
+    private boolean stoppedBeforeResume() {
+        return false;
+    }
+
+    private Object handshake(Path path) {
+        Object first = null;
+        if (!reconnectUnlessStopped(first)) {
+            return null;
+        }
+
+        Object reply = null;
+        if (!reconnectUnlessStopped(reply)) {
+            return null;
+        }
+
+        if (stoppedBeforeResume()) {
+            return null;
+        }
+
+        if (!stoppedBeforeResume()) {
+            return null;
+        }
+
+        String resolveHost = path.toString();
+        path.resolve(resolveHost);
+        return resolveHost;
+    }
+
+    void resolveHost(String value) {
+    }
+
+    @Override
+    protected Object resolveLegacyVersionBoundary() {
+        return null;
+    }
+
+    class ResolveTarget {
+    }
+}
+"""
+        with TemporaryDirectory() as directory:
+            repo = Path(directory)
+            writer = repo / "src/main/java/demo/RedisSocketReplicator.java"
+            writer.parent.mkdir(parents=True)
+            git(repo, "init", "-q")
+            (repo / "README.md").write_text("base\n", encoding="utf-8")
+            commit_changes(repo, "Base")
+            writer.write_text(source, encoding="utf-8")
+
+            lines = source.splitlines()
+            method = lines.index("    private boolean reconnectUnlessStopped(Object fullResync) {") + 1
+            first_call = lines.index("        if (!reconnectUnlessStopped(first)) {") + 1
+            reply_call = lines.index("        if (!reconnectUnlessStopped(reply)) {") + 1
+            variable = lines.index("        String resolveHost = path.toString();") + 1
+            named = lines.index("    void resolveHost(String value) {") + 1
+            nested = lines.index("    class ResolveTarget {") + 1
+            inverted = "Calls to boolean method 'reconnectUnlessStopped()' are always inverted"
+            path = "src/main/java/demo/RedisSocketReplicator.java"
+            expected = [
+                f"{path}:{method}: {inverted}",
+                f"{path}:{first_call}: {inverted}",
+                f"{path}:{reply_call}: {inverted}",
+                f"{path}:{variable}: Do not start this variable name 'resolveHost' with \"resolve\". Name the result, for example host.",
+                f"{path}:{named}: Do not start this method name 'resolveHost' with \"resolve\". Name the result, for example host.",
+                f"{path}:{nested}: Do not start this class name 'ResolveTarget' with \"resolve\". Name the result, for example Target.",
+            ]
+
+            lint = subprocess.run([sys.executable, str(CHECKER), "--repo", str(repo)], capture_output=True, text=True)
+            self.assertEqual(lint.returncode, 1, lint.stdout + lint.stderr)
+            team = lint.stdout.split("Team rules failed\n", 1)[1].split("Control braces", 1)[0].splitlines()
+            self.assertEqual(sorted(team), sorted(expected))
+            self.assertNotIn("stoppedBeforeResume", lint.stdout)
+            self.assertNotIn("resolveLegacyVersionBoundary", lint.stdout)
+            self.assertNotIn("path.resolve", lint.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
