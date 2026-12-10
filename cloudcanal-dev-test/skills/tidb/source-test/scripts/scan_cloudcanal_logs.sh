@@ -43,11 +43,7 @@ tail_from_offset() {
 
 count_pattern() {
   local pattern="$1"
-  if command -v rg >/dev/null 2>&1; then
-    tail_from_offset "$MAIN_LOG" | rg -c "$pattern" || true
-  else
-    tail_from_offset "$MAIN_LOG" | grep -Ec "$pattern" || true
-  fi
+  tail_from_offset "$MAIN_LOG" | grep -Ec "$pattern" || true
 }
 
 echo "main_log=$MAIN_LOG"
