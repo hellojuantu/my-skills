@@ -38,6 +38,7 @@ Route specialized work:
 | Closeout rule | Enforced by |
 | --- | --- |
 | A requested detach must leave the stopped incremental task without a Worker assignment. | `scripts/check_console_jobs.py stopped-test-job --require-detached` |
+| A resumed task must be the original incremental task and be running on a Worker. | `scripts/check_console_jobs.py api-job --running-increment-id` |
 
 ## Check a data path
 

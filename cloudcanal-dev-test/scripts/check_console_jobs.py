@@ -277,7 +277,7 @@ def created_job(create_path):
     return create, origin, job_id
 
 
-def check_started_job(query, origin, job_id):
+def check_started_job(query, origin, job_id, running_increment_id=None):
     job = response_data(read_snapshot(query), query, origin, QUERY_JOB)
     if required_id(job, "dataJobId", query) != job_id:
         raise ValueError(f"{query}: query the job returned by create, job {job_id}")
@@ -286,15 +286,31 @@ def check_started_job(query, origin, job_id):
         raise ValueError(f"{query}: expected dataTaskType for every task")
     for task in tasks:
         required_id(task, "dataTaskId", query)
+    if running_increment_id is not None:
+        where = f"job {job_id}, INCREMENT task {running_increment_id}"
+        matching = [
+            task for task in tasks
+            if task["dataTaskType"] == "INCREMENT" and task["dataTaskId"] == running_increment_id
+        ]
+        if len(matching) != 1:
+            raise ValueError(f"{where}: capture the same incremental task after remounting")
+        task = matching[0]
+        status = task_status(task, where)
+        if status != "RUNNING":
+            raise ValueError(f"{where} is {status}. Use start-job for a mounted STOP task and query again until RUNNING")
+        required_id(task, "workerId", where)
+        if job.get("fsmActive") is not True:
+            raise ValueError(f"{where}: query again and capture fsmActive=true")
+        return
     # Async creation can finish BUILD_STRUCT before the operator starts a sync.
     work_tasks = [task for task in tasks if task["dataTaskType"] != "BUILD_STRUCT"] or tasks
     if not any(task.get("dataTaskStatus") in {"RUNNING", "COMPLETE"} for task in work_tasks):
         raise ValueError(f"{query}: capture job {job_id} with a RUNNING or COMPLETE work task after starting it")
 
 
-def check_api_job(directory, query):
+def check_api_job(directory, query, running_increment_id=None):
     _create, origin, job_id = created_job(directory / "create.json")
-    check_started_job(query, origin, job_id)
+    check_started_job(query, origin, job_id, running_increment_id)
     print(f"API creation and started-task evidence match job {job_id}; verify native target readback separately")
 
 
@@ -436,6 +452,7 @@ def main():
     api = commands.add_parser("api-job", help="Default acceptance: match API creation and started query-job without page evidence")
     api.add_argument("directory", type=Path, help="API evidence directory containing create.json")
     api.add_argument("query", type=Path, help="Query-job requestUrl and response data captured after start")
+    api.add_argument("--running-increment-id", type=int, help="Require the original mounted INCREMENT task to be RUNNING")
     browser = commands.add_parser("browser-job", help="When the user requests pages: match wizard, detail and started query-job")
     browser.add_argument("directory", type=Path, help="Browser capture directory with create.json, detail.json and a detail PNG or JPEG")
     browser.add_argument("query", type=Path, help="Query-job requestUrl and response data captured after start")
@@ -458,7 +475,7 @@ def main():
         if args.command == "idle":
             check_idle(args.pages, args.job, args.origin, args.worker, args.not_before)
         elif args.command == "api-job":
-            check_api_job(args.directory, args.query)
+            check_api_job(args.directory, args.query, args.running_increment_id)
         elif args.command == "browser-job":
             check_browser_job(args.directory, args.query)
         elif args.command == "stopped-test-job":

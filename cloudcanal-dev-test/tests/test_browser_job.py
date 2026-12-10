@@ -138,6 +138,30 @@ class BrowserJobTest(unittest.TestCase):
                 result = subprocess.run(command, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 1, result.stdout)
 
+    def test_resumed_increment_must_be_mounted_and_running(self):
+        # Mini 01 job 175 mounted task 204 and activated its FSM before the task ran.
+        self.write("create.json", {**self.create, "dataJobId": 175})
+        self.job["dataJobId"] = 175
+        self.job["fsmActive"] = True
+        command = [sys.executable, str(GATE), "api-job", str(self.evidence), str(self.query)]
+        mounted = {"dataTaskId": 204, "dataTaskType": "INCREMENT", "dataTaskStatus": "STOP", "workerId": 1}
+        running = {**mounted, "dataTaskStatus": "RUNNING"}
+        for task, active, expected, message in (
+            (mounted, True, 1, "Use start-job"),
+            ({**running, "dataTaskId": 205}, True, 1, "same incremental task"),
+            ({**running, "workerId": None}, True, 1, "workerId"),
+            (running, False, 1, "fsmActive=true"),
+            (running, True, 0, "job 175"),
+        ):
+            with self.subTest(task=task, active=active):
+                self.save_query({**self.job, "fsmActive": active, "dataTasks": [*self.job["dataTasks"], task]})
+                # A previous FULL task can already be COMPLETE while the increment remains STOP.
+                regular = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(regular.returncode, 0, regular.stderr)
+                resumed = subprocess.run(command + ["--running-increment-id", "204"], capture_output=True, text=True)
+                self.assertEqual(resumed.returncode, expected, resumed.stderr)
+                self.assertIn(message, resumed.stdout + resumed.stderr)
+
     def test_idle_binds_every_snapshot_to_worker_slot_and_current_release(self):
         captured = datetime.now(timezone.utc) - timedelta(seconds=1)
         start = (captured - timedelta(seconds=2)).isoformat()
