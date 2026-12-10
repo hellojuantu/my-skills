@@ -26,7 +26,7 @@ Route specialized work:
 2. **Edit**: Follow [coding workflow](references/coding-workflow.md) and [cc-java-format](skills/cc-java-format/SKILL.md). Inspect callers before editing shared logic.
 3. **Build & test**: Build only on Air/Pro (e.g., Gradle `assemble`, Maven `-Dmaven.test.skip=true package`). After dependency version changes, follow [IDEA local dependencies](references/idea-dependencies.md). Run unit/component/JDBC tests on Mini. For deploys, claim one free slot via [Slot release](references/mini-release.md); if all slots are occupied, list holders and wait for user choice.
 4. **Accept**: For datasource/driver changes, run [CloudCanal slot connection check](../datasource-lab/SKILL.md#cloudcanal-slot-connection-check) and record results in the [Mini CHECK report](../datasource-lab/references/check-report.md). For jobs, save redacted `create.json` + post-start `query.json`, verify with `python3 scripts/check_console_jobs.py api-job "$directory" "$directory/query.json"`, and perform native target read-back (use [Page evidence](references/browser-job.md) only when asked). On Tailscale SSH checks, follow [Mini SSH identity check](skills/cc-setup/SKILL.md#mini-ssh-identity-check). On API failures, record the API, job ID, raw error, and unfinished step.
-5. **Close**: [Stop newly created incremental acceptance jobs and detach them when requested](references/browser-job.md#stop-a-new-incremental-acceptance-job). Report Console entry, job ID, API state, target read-back, and (if deployed) repo SHAs, slot, and loaded JAR checksums.
+5. **Close**: [Stop newly created incremental acceptance jobs and detach eligible tasks as they finish in a parallel run](references/browser-job.md#stop-a-new-incremental-acceptance-job). Report Console entry, job ID, API state, target read-back, and (if deployed) repo SHAs, slot, and loaded JAR checksums.
 
 ## Acceptance rules and checks
 
@@ -37,7 +37,7 @@ Route specialized work:
 
 | Closeout rule | Enforced by |
 | --- | --- |
-| A requested detach must leave the stopped incremental task without a Worker assignment. | `scripts/check_console_jobs.py stopped-test-job --require-detached` |
+| Parallel acceptance closes each eligible incremental job with its Worker assignment cleared. | `scripts/check_console_jobs.py stopped-test-job --require-detached` |
 | A resumed task must be the original incremental task and be running on a Worker. | `scripts/check_console_jobs.py api-job --running-increment-id` |
 
 ## Check a data path
