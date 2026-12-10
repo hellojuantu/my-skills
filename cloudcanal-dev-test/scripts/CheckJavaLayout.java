@@ -2,10 +2,16 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -34,6 +40,7 @@ import com.sun.source.tree.IfTree;
 import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -240,6 +247,7 @@ class CheckJavaLayout {
         String sourceFile = Path.of(unit.getSourceFile().toUri()).getFileName().toString();
         String source = unit.getSourceFile().getCharContent(true).toString();
         reportImports(unit, positions, sourceFile, source);
+        reportAlwaysInverted(unit, positions, sourceFile);
 
         boolean importsSneakyThrows = unit.getImports() //
             .stream()
@@ -260,6 +268,10 @@ class CheckJavaLayout {
 
             @Override
             public Void visitMethod(MethodTree method, Void unused) {
+                if (!isOverride(method)) {
+                    rejectResolveName("method", method.getName(), method);
+                }
+
                 boolean prevMain = inMainMethod;
                 boolean prevStart = inTaskStart;
                 inMainMethod = isMainMethod(method);
@@ -369,6 +381,7 @@ class CheckJavaLayout {
 
             @Override
             public Void visitVariable(VariableTree variable, Void unused) {
+                rejectResolveName("variable", variable.getName(), variable);
                 if (!inLambdaParams && variable.getType() == null) {
                     long start = positions.getStartPosition(unit, variable);
                     long end = positions.getEndPosition(unit, variable);
@@ -576,6 +589,7 @@ class CheckJavaLayout {
 
             @Override
             public Void visitClass(ClassTree tree, Void unused) {
+                rejectResolveName("class", tree.getSimpleName(), tree);
                 boolean topLevel = unit.getTypeDecls().contains(tree);
                 if (topLevel && tree.getKind() == Tree.Kind.CLASS && tree.getModifiers().getFlags().contains(Modifier.FINAL)) {
                     reportFinalKeyword(tree);
@@ -649,6 +663,17 @@ class CheckJavaLayout {
                 return unit.getLineMap().getLineNumber(position);
             }
 
+            private void rejectResolveName(String kind, CharSequence name, Tree tree) {
+                if (!startsWithResolve(name)) {
+                    return;
+                }
+
+                String suggestion = resolveNameReplacement(kind, name.toString());
+                String detail = "Do not start this " + kind + " name '" + name + "' with \"resolve\". ";
+                detail += suggestion == null ? "Name what it is, not the lookup." : "Name the result, for example " + suggestion + ".";
+                reportSingle("resolve-name", tree, detail);
+            }
+
             private void reportSingle(String rule, Tree tree, String detail) {
                 reportSpan(rule, tree, tree, detail);
             }
@@ -693,5 +718,189 @@ class CheckJavaLayout {
                 }
             }
         }.scan(unit, null);
+    }
+
+    private static boolean startsWithResolve(CharSequence name) {
+        String text = name == null ? "" : name.toString();
+        return text.regionMatches(true, 0, "resolve", 0, "resolve".length());
+    }
+
+    private static String resolveNameReplacement(String kind, String name) {
+        int index = "resolve".length();
+        if (index < name.length() && name.charAt(index) == '_') {
+            index++;
+        }
+
+        if (index >= name.length() || !Character.isLetter(name.charAt(index))) {
+            return null;
+        }
+
+        boolean word = Character.isUpperCase(name.charAt(index)) || index > "resolve".length();
+        if (!word) {
+            return null;
+        }
+
+        String rest = name.substring(index);
+        boolean acronym = rest.length() > 1 && rest.chars().skip(1).allMatch(Character::isUpperCase);
+        if ("class".equals(kind)) {
+            return acronym ? rest.toUpperCase(Locale.ROOT) : Character.toUpperCase(rest.charAt(0)) + rest.substring(1);
+        }
+
+        return acronym ? rest.toLowerCase(Locale.ROOT) : Character.toLowerCase(rest.charAt(0)) + rest.substring(1);
+    }
+
+    private static boolean isOverride(MethodTree method) {
+        for (AnnotationTree annotation : method.getModifiers().getAnnotations()) {
+            String name = annotation.getAnnotationType().toString();
+            if ("Override".equals(name) || "java.lang.Override".equals(name)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** IDEA: every call of this private boolean method is written as !method(). */
+    private static void reportAlwaysInverted(CompilationUnitTree unit, SourcePositions positions, String sourceFile) {
+        Map<String, MethodTree> methods = new HashMap<>();
+        Set<String> ambiguous = new HashSet<>();
+        Set<String> classNames = new HashSet<>();
+        new TreeScanner<Void, Void>() {
+
+            @Override
+            public Void visitClass(ClassTree tree, Void unused) {
+                if (tree.getSimpleName() != null && !tree.getSimpleName().isEmpty()) {
+                    classNames.add(tree.getSimpleName().toString());
+                }
+
+                return super.visitClass(tree, unused);
+            }
+
+            @Override
+            public Void visitMethod(MethodTree method, Void unused) {
+                if (method.getReturnType() != null && "boolean".equals(method.getReturnType().toString()) && method.getModifiers().getFlags().contains(Modifier.PRIVATE)) {
+                    String key = method.getName() + "#" + method.getParameters().size();
+                    if (methods.putIfAbsent(key, method) != null) {
+                        ambiguous.add(key);
+                    }
+                }
+
+                return super.visitMethod(method, unused);
+            }
+        }.scan(unit, null);
+        methods.keySet().removeAll(ambiguous);
+        if (methods.isEmpty()) {
+            return;
+        }
+
+        Set<MethodInvocationTree> inverted = Collections.newSetFromMap(new IdentityHashMap<>());
+        Map<String, List<MethodInvocationTree>> calls = new HashMap<>();
+        Set<String> referenced = new HashSet<>();
+        Set<String> blocked = new HashSet<>();
+        new TreeScanner<Void, Void>() {
+
+            @Override
+            public Void visitUnary(UnaryTree unary, Void unused) {
+                if (unary.getKind() == Tree.Kind.LOGICAL_COMPLEMENT) {
+                    ExpressionTree expression = unary.getExpression();
+                    while (expression instanceof ParenthesizedTree parenthesized) {
+                        expression = parenthesized.getExpression();
+                    }
+
+                    if (expression instanceof MethodInvocationTree invocation) {
+                        inverted.add(invocation);
+                    }
+                }
+
+                return super.visitUnary(unary, unused);
+            }
+
+            @Override
+            public Void visitMethodInvocation(MethodInvocationTree invocation, Void unused) {
+                String key = callKey(invocation);
+                if (key != null && methods.containsKey(key)) {
+                    calls.computeIfAbsent(key, ignored -> new ArrayList<>()).add(invocation);
+                } else {
+                    String foreign = anyKey(invocation);
+                    if (foreign != null && methods.containsKey(foreign)) {
+                        blocked.add(foreign);
+                    }
+                }
+
+                return super.visitMethodInvocation(invocation, unused);
+            }
+
+            @Override
+            public Void visitMemberReference(MemberReferenceTree reference, Void unused) {
+                String name = reference.getName().toString();
+                for (String candidate : methods.keySet()) {
+                    if (candidate.startsWith(name + "#")) {
+                        referenced.add(candidate);
+                    }
+                }
+
+                return super.visitMemberReference(reference, unused);
+            }
+
+            private String callKey(MethodInvocationTree invocation) {
+                ExpressionTree select = invocation.getMethodSelect();
+                String name;
+                if (select instanceof IdentifierTree identifier) {
+                    name = identifier.getName().toString();
+                } else if (select instanceof MemberSelectTree member) {
+                    String qualifier = member.getExpression().toString();
+                    if (!"this".equals(qualifier) && !classNames.contains(qualifier)) {
+                        return null;
+                    }
+
+                    name = member.getIdentifier().toString();
+                } else {
+                    return null;
+                }
+
+                return name + "#" + invocation.getArguments().size();
+            }
+
+            private String anyKey(MethodInvocationTree invocation) {
+                ExpressionTree select = invocation.getMethodSelect();
+                String name;
+                if (select instanceof IdentifierTree identifier) {
+                    name = identifier.getName().toString();
+                } else if (select instanceof MemberSelectTree member) {
+                    name = member.getIdentifier().toString();
+                } else {
+                    return null;
+                }
+
+                return name + "#" + invocation.getArguments().size();
+            }
+        }.scan(unit, null);
+
+        for (Map.Entry<String, MethodTree> entry : methods.entrySet()) {
+            if (referenced.contains(entry.getKey()) || blocked.contains(entry.getKey())) {
+                continue;
+            }
+
+            List<MethodInvocationTree> sites = calls.get(entry.getKey());
+            if (sites == null || sites.isEmpty() || !inverted.containsAll(sites)) {
+                continue;
+            }
+
+            String message = "Calls to boolean method '" + entry.getValue().getName() + "()' are always inverted";
+            reportTree(unit, positions, sourceFile, "inverted-boolean", entry.getValue(), message);
+            for (MethodInvocationTree site : sites) {
+                reportTree(unit, positions, sourceFile, "inverted-boolean", site, message);
+            }
+        }
+    }
+
+    private static void reportTree(CompilationUnitTree unit, SourcePositions positions, String sourceFile, String rule, Tree tree, String detail) {
+        long start = positions.getStartPosition(unit, tree);
+        long end = positions.getEndPosition(unit, tree);
+        if (start >= 0 && end > start) {
+            long first = unit.getLineMap().getLineNumber(start);
+            long last = unit.getLineMap().getLineNumber(end - 1);
+            System.out.println(sourceFile + ":" + rule + ":" + first + ":" + last + ":" + detail);
+        }
     }
 }
