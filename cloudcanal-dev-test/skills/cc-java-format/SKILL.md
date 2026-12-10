@@ -11,4 +11,6 @@ Run the checker from each CloudCanal Git repo:
 python3 ~/.codex/skills/cloudcanal-dev-test/scripts/check_java_format.py
 ```
 
+## Review the current changes
+
 Treat a standalone `format` request as read-only and post the file list and findings in chat. Before running IDEA **Reformat Code** or a separate formatting pass, show files, selections, and proposed diff and wait for confirmation; keep only changes inside the approved scope.
