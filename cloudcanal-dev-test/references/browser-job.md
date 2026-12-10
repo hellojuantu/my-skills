@@ -27,7 +27,7 @@ python3 scripts/check_console_jobs.py stopped-test-job --origin "$CONSOLE_ORIGIN
   --job-id "$JOB_ID" "$directory/stopped-query.json"
 ```
 
-If the user asks to release the Worker's resource allocation, re-query the owned test job. For a sync or short-term sync migration in `INCRE` or `CATCH_UP`, detach the stopped incremental task if it still has a Worker. Use the Console's **Detach Task** action (摘除任务) in page mode, or the Console automation CLI:
+In parallel acceptance, detach each eligible incremental task you created as soon as all checks for that job are finished. Use the same procedure for an explicit detach request. Re-query before detaching and confirm `fsmActive=false` and the `INCREMENT` task is `STOP`. Console supports detach for sync or short-term sync migration jobs in `INCRE` or `CATCH_UP`. Use stop-only verification for jobs paused between checks and for ordinary stop requests on existing jobs. To detach, use the Console's **Detach Task** action (摘除任务) in page mode, or the Console automation CLI:
 
 ```sh
 python3 ../cloudcanal-console-automation/scripts/create_datajob.py detach-incre-task \
@@ -45,7 +45,7 @@ Compare any persisted `taskPosition` before and after. To resume later, call `at
 
 Query until that task is `RUNNING`. If you have the original creation receipt, verify the new query using `check_console_jobs.py api-job --running-increment-id "$TASK_ID" "$directory" "$directory/resumed-query.json"`. Once the reader is ready, write a fresh marker at the source and read it back directly from the target.
 
-Report job ID, incremental task IDs, final states, and whether the requested detach succeeded. For deployed slots, continue at [Release and handoff](mini-release.md#release-and-handoff).
+Report job ID, incremental task IDs, final states, and the detach result when applicable. For deployed slots, continue at [Release and handoff](mini-release.md#release-and-handoff).
 
 ## Existing jobs and connection tests
 
