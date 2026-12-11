@@ -99,7 +99,7 @@ def agent_problems(repo, files):
     problems = []
     for path in files:
         relative = path.relative_to(repo).as_posix()
-        if not relative.startswith("codex-setup/codex-agents/") or path.suffix != ".toml":
+        if not relative.startswith("t3-setup/codex-agents/") or path.suffix != ".toml":
             continue
 
         try:

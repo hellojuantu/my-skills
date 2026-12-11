@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -15,23 +16,23 @@ class LinkSkillsTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
         self.checkout = self.root / "my skills"
-        self.install = self.root / "installed"
-        self.install.mkdir()
+        self.install = self.root / "installed" / "skills"
+        self.install.mkdir(parents=True)
         self.dest = self.install / "pstack"
         self.legacy = self.checkout / ".codex/skills/pstack"
         for skill in ("pstack", "cloudcanal-dev-test", "datasource-lab", "cloudcanal-console-automation", "juantu-mode", "java-format"):
-            (self.checkout / skill).mkdir(parents=True)
-        script = (REPO / SCRIPT).read_text()
-        destination = 'skills_dir=${HOME}/.codex/skills'
-        self.assertEqual(script.count(destination), 1)
+            entry = self.checkout / skill
+            entry.mkdir(parents=True)
+            if skill != "pstack":
+                (entry / "SKILL.md").write_text(f"---\nname: {skill}\ndescription: Test skill\n---\n")
         installer = self.checkout / SCRIPT
         installer.parent.mkdir(parents=True)
-        installer.write_text(script.replace(destination, 'skills_dir=$TEST_INSTALL_DIR'))
+        shutil.copy(REPO / SCRIPT, installer)
+        shutil.copy(REPO / "skills.py", self.checkout)
 
     def run_installer(self):
         return subprocess.run(
-            ["sh", str(self.checkout / SCRIPT)],
-            env={**os.environ, "TEST_INSTALL_DIR": str(self.install)},
+            ["sh", str(self.checkout / SCRIPT), "--codex-home", str(self.install.parent)],
             capture_output=True,
             text=True,
         )
@@ -91,8 +92,7 @@ class LinkSkillsTest(unittest.TestCase):
             (self.install / name).symlink_to(self.checkout / name)
         installed = self.install / "cloudcanal-dev-test/skills/cc-setup/scripts/link-skills.sh"
         result = subprocess.run(
-            ["sh", str(installed)],
-            env={**os.environ, "TEST_INSTALL_DIR": str(self.install)},
+            ["sh", str(installed), "--codex-home", str(self.install.parent)],
             capture_output=True,
             text=True,
         )

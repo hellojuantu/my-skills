@@ -10,7 +10,7 @@ from urllib.parse import unquote
 OWNED = (
     "AGENTS.md",
     "README.md",
-    "codex-setup",
+    "t3-setup",
     "java-format",
     "juantu-mode",
     "cloudcanal-dev-test",
