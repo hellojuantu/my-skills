@@ -15,7 +15,7 @@ Match the current request to a rule below before you act.
 - If the user asks for a beginner walkthrough of a protocol, parser, or marker, trace one worked example in chat.
 - If you edit or format Java, run [java-format](../java-format/SKILL.md) for structural rules and apply the reading-order rules below for judgment calls.
 - If the same class of mistake has been corrected twice, fix it structurally per [correct](../pstack/skills/correct/SKILL.md). Delete any checker that only searches skill text.
-- If the user asks for [poteto-mode](../pstack/skills/poteto-mode/SKILL.md), follow its playbooks and delegate subagents per [Codex agents](../t3-setup/SKILL.md#codex-agents). Route boundary work to [architect](../pstack/skills/architect/SKILL.md), plan comparisons to [arena](../pstack/skills/arena/SKILL.md), parallel lookups to [swarm](../pstack/skills/swarm/SKILL.md), and caller audits to [blast-radius](../pstack/skills/blast-radius/SKILL.md).
+- If the user asks for [poteto-mode](../pstack/skills/poteto-mode/SKILL.md), follow its playbooks. In T3, delegate through [T3 MCP](../t3-setup/SKILL.md#delegate-through-t3). Route boundary work to [architect](../pstack/skills/architect/SKILL.md), plan comparisons to [arena](../pstack/skills/arena/SKILL.md), parallel lookups to [swarm](../pstack/skills/swarm/SKILL.md), and caller audits to [blast-radius](../pstack/skills/blast-radius/SKILL.md).
 
 ## Confirm scope before a wide change
 

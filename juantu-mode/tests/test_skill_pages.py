@@ -27,16 +27,16 @@ class SkillPageCheck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             guide = root / "guide.md"
-            guide.write_text("# Guide\n\n## Codex agents\n", encoding="utf-8")
+            guide.write_text("# Guide\n\n## Delegate through T3\n", encoding="utf-8")
             notes = root / "AGENTS.md"
             notes.write_text(
-                "See [Codex agents](guide.md#codex-代理).\n",
+                "See [delegation](guide.md#codex-agents).\n",
                 encoding="utf-8",
             )
             result = run_check(root)
         self.assertEqual(1, result.returncode)
         self.assertIn("AGENTS.md", result.stderr)
-        self.assertIn("#codex-代理", result.stderr)
+        self.assertIn("#codex-agents", result.stderr)
         self.assertIn("guide.md", result.stderr)
 
     def test_split_description_fails(self):

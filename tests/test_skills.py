@@ -50,6 +50,7 @@ class SkillsTest(unittest.TestCase):
         self.assertFalse(self.roots[0].exists())
         first = self.run_cli("install")
         self.assertEqual(0, first.returncode, first.stderr)
+        self.assertFalse((self.home / ".codex/agents").exists())
         for root in self.roots:
             self.assertEqual(old, (root / "old-name").resolve(strict=True))
 
@@ -68,6 +69,16 @@ class SkillsTest(unittest.TestCase):
         config = json.loads(self.google.read_text())
         self.assertEqual([{"path": "team.json"}], config["inherits"])
         self.assertEqual([external, {"path": str(self.repo)}], config["entries"])
+
+    def test_user_defined_codex_agent_survives_install_and_check(self):
+        agent = self.home / ".codex/agents/pstack-worker.toml"
+        agent.parent.mkdir(parents=True)
+        contents = 'name = "local-worker"\n'
+        agent.write_text(contents)
+        for action in ("install", "check"):
+            result = self.run_cli(action)
+            self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(contents, agent.read_text())
 
     def test_foreign_skill_stops_install_before_other_providers_are_written(self):
         self.skill("java-format", "java-format")
@@ -89,7 +100,7 @@ class SkillsTest(unittest.TestCase):
             catalog["slashCommands"] = [{"name": "java-format"}]
             self.assertEqual([], skills.menu_issues([catalog], {"java-format": None}, {"cc-java-format"}, True))
 
-    def test_disabled_codex_roles_and_muse_native_catalog(self):
+    def test_disabled_codex_skills_and_muse_native_catalog(self):
         catalogs = [
             {"driver": "codex", "workspace": True,
              "skills": [{"name": "pstack:architect"}, {"name": "pstack:sample", "enabled": False}]},

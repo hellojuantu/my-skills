@@ -2,7 +2,7 @@
 
 相对链接以 `my-skills/cloudcanal-dev-test/references/AGENTS.md` 实际路径为准。
 
-- `poteto-mode` / `pstack` 流程：按 [Codex 代理](../../t3-setup/SKILL.md#codex-agents) 派子代理。
+- 在 T3 中运行 `poteto-mode` 或其他 pstack 流程时，通过 [T3 MCP](../../t3-setup/SKILL.md#delegate-through-t3) 委派子任务。
 - `juantu-mode`：读 [juantu-mode](../../juantu-mode/SKILL.md)。平时用完整句子直接回答刚才的问题。
 - 构建与测试：Air/Pro 仅开发和构建；单测、前端测试、JDBC 和服务跑在 Mini，入口 [run_mini_test.py](../scripts/run_mini_test.py)（核对主机与退出码）。
 - Console 与槽位：现有版本直接调 Mini Console API（仅用户要求看页面时开浏览器），启动任务不查槽位预留。需部署新代码时按 [槽位发布](mini-release.md) 独占槽位；满槽则列占用等用户选；验收后标 `awaiting-handoff`，仅用户明示再释放。
