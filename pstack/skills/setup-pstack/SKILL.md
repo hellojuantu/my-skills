@@ -1,9 +1,11 @@
 ---
 name: setup-pstack
-description: Configure which models pstack uses per role and at what reasoning budget. Detects your available models and writes an always-applied rule that overrides the skill defaults. Use for /setup-pstack, "configure pstack models", "pstack budget", or changing pstack's model choices.
+description: Choose pstack models and reasoning budgets. Recommend available models in T3 Code or write role defaults in the native harness. Use for /setup-pstack, pstack budget, or changing pstack's model choices.
 ---
 
 # Setup pstack
+
+In T3 Code, follow [Recommend models at setup](../../../t3-setup/SKILL.md#recommend-models-at-setup). Use the available model and effort options from T3, return the recommendations in this conversation, and stop here. Use the steps below when configuring pstack in the native harness.
 
 Write `~/.cursor/rules/pstack-models.mdc`, an always-applied rule that sets pstack's model per role.
 
