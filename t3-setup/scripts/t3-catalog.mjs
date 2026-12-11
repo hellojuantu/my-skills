@@ -61,7 +61,8 @@ async function catalog() {
         };
         socket.onclose = () => { clearTimeout(timer); reject(new CatalogError("T3 closed the connection.")); };
         socket.send(JSON.stringify({
-          _tag: "Request", id, tag: "server.refreshProviders", payload: { instanceId, cwd }, headers: [],
+          _tag: "Request", id, tag: "server.refreshProviders",
+          payload: { instanceId, cwd, fresh: true, refreshModels: true }, headers: [],
         }));
       });
     }
