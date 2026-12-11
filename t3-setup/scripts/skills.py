@@ -12,7 +12,8 @@ import sys
 import tempfile
 
 
-REPO = Path(__file__).resolve().parent
+SCRIPTS = Path(__file__).resolve().parent
+REPO = SCRIPTS.parents[1]
 PROVIDERS = ("codex", "antigravity", "grok-build", "muse")
 SKILL_NAME = re.compile(r"""name:\s*(['"]?)([a-z0-9][a-z0-9-]*)\1\s*""")
 
@@ -215,7 +216,7 @@ def check_t3(t3_home, workspace, skills, retired, live_user):
     runtime = t3_home / "userdata/server-runtime.json"
     if live_user and runtime.is_file() and shutil.which("node") and shutil.which("t3"):
         result = subprocess.run(
-            ["node", str(REPO / "scripts/t3-catalog.mjs"), str(t3_home), str(workspace)],
+            ["node", str(SCRIPTS / "t3-catalog.mjs"), str(t3_home), str(workspace)],
             capture_output=True, text=True, timeout=100,
         )
         if result.returncode == 0:

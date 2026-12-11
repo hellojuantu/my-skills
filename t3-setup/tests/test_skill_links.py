@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 
-REPO = Path(__file__).resolve().parents[1]
+SETUP = Path(__file__).resolve().parents[1]
 
 
 class LinkSkillsTest(unittest.TestCase):
@@ -26,11 +26,13 @@ class LinkSkillsTest(unittest.TestCase):
             entry.mkdir(parents=True)
             if skill != "pstack":
                 (entry / "SKILL.md").write_text(f"---\nname: {skill}\ndescription: Test skill\n---\n")
-        shutil.copy(REPO / "skills.py", self.checkout)
+        self.cli = self.checkout / "t3-setup/scripts/skills.py"
+        self.cli.parent.mkdir(parents=True)
+        shutil.copy(SETUP / "scripts/skills.py", self.cli)
 
     def run_installer(self):
         return subprocess.run(
-            [sys.executable, str(self.checkout / "skills.py"), "install", "t3", "--user-home", str(self.user_home)],
+            [sys.executable, str(self.cli), "install", "t3", "--user-home", str(self.user_home)],
             capture_output=True,
             text=True,
         )

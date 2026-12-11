@@ -5,11 +5,11 @@ description: Set up shared skills for T3 Code, check workspace discovery, and re
 
 # T3 setup
 
-Use Git and Python 3.11 or later on the T3 host. From this checkout, install the skills and check the project open in T3.
+Use Git and Python 3.11 or later on the T3 host. From the checkout root, install the skills and check the project open in T3.
 
 ```sh
-python3 skills.py install t3
-python3 skills.py check t3 --workspace /path/to/your/project
+python3 t3-setup/scripts/skills.py install t3
+python3 t3-setup/scripts/skills.py check t3 --workspace /path/to/your/project
 ```
 
 Edits take effect through links to this checkout. Rerun the installer after adding, moving or renaming a skill. It discovers top-level skills and package skills under `skills/` or `automations/*/skills/`.
@@ -18,7 +18,7 @@ Edits take effect through links to this checkout. Rerun the installer after addi
 
 When running setup in a T3 conversation, call `orchestrator_capabilities` once in the thread. If `features.appOwnedSubagents` is enabled, consider providers with `canRunChildTask`. For a provider other than the parent's, also require `canRunCrossProviderChildTask`. If none qualify, report that this session has no delegation targets.
 
-Finish setup with a short recommendation, including on a repeat install. Name the eligible providers. For each task, suggest a model from its provider's catalog and an effort level when that model offers one.
+Finish setup with a short recommendation, including on a repeat install. Name the eligible providers. For each task, suggest a catalog model and use a supported effort level when offered. Label a model as tested only after a child completes successfully. Report any quota or sign-in failure observed in this session and omit the affected targets from the recommendations.
 
 | Task | How to choose |
 | --- | --- |
