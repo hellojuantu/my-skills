@@ -24,7 +24,7 @@ class RepoInvariantsTest(unittest.TestCase):
             "pstack/plugin.json": json.dumps({"version": "1.2.3"}),
             "demo/SKILL.md": "---\nname: demo\ndescription: Demo skill.\n---\n\n# Demo\n",
             "demo/agents/openai.yaml": 'interface:\n  display_name: "Demo"\n',
-            "codex-setup/codex-agents/a.toml": AGENT,
+            "t3-setup/codex-agents/a.toml": AGENT,
         }
         base.update(files)
         for name, content in base.items():
@@ -61,7 +61,7 @@ class RepoInvariantsTest(unittest.TestCase):
         self.assertIn("lonely/agents/openai.yaml", result.stderr)
 
     def test_incomplete_agent_toml_fails(self):
-        result = run(self.fixture({"codex-setup/codex-agents/b.toml": 'name = "b"\nmodel = ""\n'}))
+        result = run(self.fixture({"t3-setup/codex-agents/b.toml": 'name = "b"\nmodel = ""\n'}))
         self.assertEqual(1, result.returncode)
         self.assertIn("b.toml", result.stderr)
         self.assertIn("model", result.stderr)

@@ -25,7 +25,7 @@ class InstallTest(unittest.TestCase):
 
             agents = sorted(path.name for path in (home / "agents").iterdir())
             self.assertEqual(sorted(path.name for path in (SKILL / "codex-agents").glob("*.toml")), agents)
-            self.assertEqual(SKILL.resolve(), (home / "skills" / "codex-setup").resolve())
+            self.assertEqual(SKILL.resolve(), (home / "skills" / "t3-setup").resolve())
 
     def test_changed_agent_is_reported_before_any_write(self):
         with tempfile.TemporaryDirectory() as directory:

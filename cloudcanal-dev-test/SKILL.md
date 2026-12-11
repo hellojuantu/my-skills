@@ -18,7 +18,7 @@ Route specialized work:
 - Test databases: reuse a registered Mini instance, or install via [Datasource lab](../datasource-lab/SKILL.md#manual-install-on-mini).
 - Backups (only when explicitly asked): [Backups](references/backups.md).
 - Release QA note: [Yuque QA workflow](references/coding-workflow.md#update-the-manual-qa-document).
-- Poteto flows & Claude handoff: [pstack README](../pstack/README.md), [Codex agents](../codex-setup/SKILL.md#codex-agents), [Claude handoff](references/claude-collaboration.md).
+- Poteto flows & Claude handoff: [pstack README](../pstack/README.md), [Codex agents](../t3-setup/SKILL.md#codex-agents), [Claude handoff](references/claude-collaboration.md).
 
 ## Work through one change
 

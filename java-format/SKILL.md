@@ -5,11 +5,7 @@ description: Review changed Java and MyBatis mapper XML in a Git repository usin
 
 # Review Java and MyBatis changes
 
-Run the checker from the Java Git repository with Python 3 and JDK 17 or later.
-
-```sh
-python3 ~/.codex/skills/java-format/scripts/check_java_format.py
-```
+Resolve [scripts/check_java_format.py](scripts/check_java_format.py) beside this skill. From the Java Git repository, run `python3` with the checker's absolute path. The checker requires JDK 17 or later.
 
 ## Review the current changes
 
