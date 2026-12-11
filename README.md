@@ -15,3 +15,10 @@ Read the entry skills in this order.
 7. [juantu-mode](juantu-mode/SKILL.md). Read this when the user asks you to work in Juantu's way. Codex and Cursor use the same file.
 
 Each skill's own `skills/` folder holds the individual procedures. The entry skill takes you there with a path.
+
+## ReAkh verification
+
+- [verify-reakh](verify-reakh/SKILL.md) drives chat and ideas in Chrome using the selected Web checkout.
+- [verify-reakh-console](verify-reakh-console/SKILL.md) runs the registration migration and concurrent payment regressions in the Console checkout.
+
+Link these folders into `~/.codex/skills/` for Codex or `~/.cursor/skills/` for Cursor.
