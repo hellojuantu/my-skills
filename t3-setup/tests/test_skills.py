@@ -8,6 +8,9 @@ import sys
 import tempfile
 import unittest
 
+SETUP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SETUP / "scripts"))
+
 import skills
 
 
@@ -18,9 +21,10 @@ class SkillsTest(unittest.TestCase):
         self.base = Path(temporary.name).resolve()
         self.home = self.base / "user"
         self.repo = self.base / "my skills"
-        self.repo.mkdir()
-        shutil.copy(skills.REPO / "skills.py", self.repo)
-        shutil.copytree(skills.REPO / "t3-setup", self.repo / "t3-setup")
+        self.cli = self.repo / "t3-setup/scripts/skills.py"
+        self.cli.parent.mkdir(parents=True)
+        shutil.copy(SETUP / "scripts/skills.py", self.cli)
+        shutil.copy(SETUP / "SKILL.md", self.repo / "t3-setup")
         (self.repo / "pstack").mkdir()
         self.roots = [self.home / name for name in (".codex/skills", ".cursor/skills", ".config/muse/skills")]
         self.google = self.home / ".gemini/config/skills.json"
@@ -31,9 +35,9 @@ class SkillsTest(unittest.TestCase):
         (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Test\n---\n")
         return folder
 
-    def run_cli(self, action):
-        return subprocess.run([sys.executable, str(self.repo / "skills.py"), action, "t3",
-                               "--user-home", str(self.home)], capture_output=True, text=True)
+    def run_cli(self, action, cli=None):
+        return subprocess.run([sys.executable, str(cli or self.cli), action, "t3",
+                               "--user-home", str(self.home)], cwd=self.base, capture_output=True, text=True)
 
     def test_clean_install_rename_and_check(self):
         old = self.skill("feature/skills/old-folder", "old-name")
@@ -53,6 +57,10 @@ class SkillsTest(unittest.TestCase):
         self.assertFalse((self.home / ".codex/agents").exists())
         for root in self.roots:
             self.assertEqual(old, (root / "old-name").resolve(strict=True))
+
+        installed_cli = self.roots[0] / "t3-setup/scripts/skills.py"
+        installed_check = self.run_cli("check", installed_cli)
+        self.assertEqual(0, installed_check.returncode, installed_check.stderr)
 
         shutil.rmtree(old)
         old.parent.rmdir()
