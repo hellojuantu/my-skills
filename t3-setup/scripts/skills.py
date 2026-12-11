@@ -290,7 +290,7 @@ def main(argv=None):
         print(f"{provider} source: {config if provider == 'antigravity' else roots[provider]}")
     print(f"Repository has {len(skills)} skills. Link changes: {len(changes)}.")
     if not check:
-        print("Run t3-setup in a T3 conversation for pstack model recommendations from the current providers.")
+        print("Run t3-setup in a T3 conversation to choose and save pstack models.")
     if updated is not None:
         print(f"Antigravity skill roots {'need an update' if check else 'updated'} in {config}")
     if check and live_user:
