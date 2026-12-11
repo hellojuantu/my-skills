@@ -19,6 +19,7 @@ jobs:
       - run: python3 juantu-mode/scripts/check_repo_invariants.py
       - run: python3 juantu-mode/scripts/check_skill_pages.py
       - run: python3 -m unittest discover -s juantu-mode/tests
+      - run: python3 -m unittest discover -s java-format/tests
       - run: python3 -m unittest discover -s codex-setup/tests
       - run: python3 -m unittest discover -s cloudcanal-console-automation/tests
       - run: python3 -m unittest discover -s cloudcanal-dev-test/tests

@@ -249,6 +249,8 @@ class CheckJavaLayout {
         reportImports(unit, positions, sourceFile, source);
         reportAlwaysInverted(unit, positions, sourceFile);
 
+        String packageName = unit.getPackageName() == null ? "" : unit.getPackageName().toString();
+        boolean cloudCanalWorker = packageName.startsWith("com.clougence.cloudcanal.") && (packageName + ".").contains(".worker.");
         boolean importsSneakyThrows = unit.getImports() //
             .stream()
             .anyMatch(tree -> tree.getQualifiedIdentifier().toString().equals("lombok.SneakyThrows") || tree.getQualifiedIdentifier().toString().equals("lombok.*"));
@@ -275,7 +277,7 @@ class CheckJavaLayout {
                 boolean prevMain = inMainMethod;
                 boolean prevStart = inTaskStart;
                 inMainMethod = isMainMethod(method);
-                inTaskStart = "start".contentEquals(method.getName()) && method.getParameters().isEmpty();
+                inTaskStart = cloudCanalWorker && "start".contentEquals(method.getName()) && method.getParameters().isEmpty();
                 try {
                     return super.visitMethod(method, unused);
                 } finally {

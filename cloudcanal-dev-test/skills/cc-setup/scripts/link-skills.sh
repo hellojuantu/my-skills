@@ -7,7 +7,7 @@ repo_phys=$repo_dir
 skills_dir=${HOME}/.codex/skills
 mkdir -p "$skills_dir"
 
-for skill in pstack cloudcanal-dev-test datasource-lab cloudcanal-console-automation juantu-mode; do
+for skill in pstack cloudcanal-dev-test datasource-lab cloudcanal-console-automation juantu-mode java-format; do
   source_dir=$repo_dir/$skill
   dest=$skills_dir/$skill
   expected=$(CDPATH= cd -- "$source_dir" && pwd -P)

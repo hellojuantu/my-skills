@@ -11,7 +11,7 @@ ln -s "$HOME/.codex/skills/cloudcanal-dev-test/references/AGENTS.md" AGENTS.md
 ```
 
 - Reverse-merge `origin/dev` into every Git repo under `cc-all-in-one`, fast-forward local `dev`, then run `python3 ~/.codex/skills/cloudcanal-dev-test/scripts/check_dev_merges.py`.
-- Java checks: `check_java_format.py` and `java ~/.codex/skills/cloudcanal-dev-test/scripts/CheckJavaParameters.java`.
+- Run [java-format](../../java-format/SKILL.md) for Java checks. For parameters alone, run `java ~/.codex/skills/java-format/scripts/CheckJavaParameters.java`.
 - Push, PR, merge, and external automations require explicit user authorization.
 
 ## Update the manual QA document

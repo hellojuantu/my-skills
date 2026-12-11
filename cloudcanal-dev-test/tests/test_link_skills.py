@@ -19,7 +19,7 @@ class LinkSkillsTest(unittest.TestCase):
         self.install.mkdir()
         self.dest = self.install / "pstack"
         self.legacy = self.checkout / ".codex/skills/pstack"
-        for skill in ("pstack", "cloudcanal-dev-test", "datasource-lab", "cloudcanal-console-automation", "juantu-mode"):
+        for skill in ("pstack", "cloudcanal-dev-test", "datasource-lab", "cloudcanal-console-automation", "juantu-mode", "java-format"):
             (self.checkout / skill).mkdir(parents=True)
         script = (REPO / SCRIPT).read_text()
         destination = 'skills_dir=${HOME}/.codex/skills'
@@ -98,6 +98,7 @@ class LinkSkillsTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.install / "juantu-mode").resolve(strict=True), self.checkout / "juantu-mode")
+        self.assertEqual((self.install / "java-format").resolve(strict=True), self.checkout / "java-format")
 
     def test_preserves_current_relative_link_and_existing_directory(self):
         target = os.path.relpath(self.checkout / "pstack", self.install)

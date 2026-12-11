@@ -12,7 +12,7 @@ python3 scripts/run_mini_test.py --workdir '<Mini directory>' -- <command> <argu
 ```
 
 Route specialized work:
-- Standalone `format` request: [cc-java-format](skills/cc-java-format/SKILL.md#review-the-current-changes).
+- Standalone `format` request: [java-format](../java-format/SKILL.md#review-the-current-changes).
 - Console create/config/run/accept: [Console automation](../cloudcanal-console-automation/SKILL.md) (API by default; browser only when the user asks for the page).
 - Deploy new code, JARs, or restarts: [Slot release](references/mini-release.md). Existing-version jobs call the Mini Console API directly.
 - Test databases: reuse a registered Mini instance, or install via [Datasource lab](../datasource-lab/SKILL.md#manual-install-on-mini).
@@ -23,7 +23,7 @@ Route specialized work:
 ## Work through one change
 
 1. **Scope**: Switch a task branch only in repos this change touches; pin dependencies via a separate checkout at the target SHA. Record normal entry, minimal reproduction, expected observable result, repo branches/HEADs, and changed files. Copy dirty-workspace patches with `git diff --binary HEAD` and `git ls-files --others --exclude-standard`.
-2. **Edit**: Follow [coding workflow](references/coding-workflow.md) and [cc-java-format](skills/cc-java-format/SKILL.md). Inspect callers before editing shared logic.
+2. **Edit**: Follow [coding workflow](references/coding-workflow.md) and [java-format](../java-format/SKILL.md). Inspect callers before editing shared logic.
 3. **Build & test**: Build only on Air/Pro (e.g., Gradle `assemble`, Maven `-Dmaven.test.skip=true package`). After dependency version changes, follow [IDEA local dependencies](references/idea-dependencies.md). Run unit/component/JDBC tests on Mini. For deploys, claim one free slot via [Slot release](references/mini-release.md); if all slots are occupied, list holders and wait for user choice.
 4. **Accept the change.** Choose the check in the [feature index](#check-a-data-path). For a new API job, save redacted `create.json` and post-start `query.json`, then run `python3 scripts/check_console_jobs.py api-job "$directory" "$directory/query.json"`. Use [browser-job](references/browser-job.md#when-the-user-asks-for-the-page) when asked to verify the page. Verify data jobs by reading directly from the target. On API failures, record the API, job ID, raw error, and unfinished step.
 5. **Close**: [Stop newly created incremental acceptance jobs and detach eligible tasks as they finish in a parallel run](references/browser-job.md#stop-a-new-incremental-acceptance-job). Report Console entry, job ID, API state, target read-back, and (if deployed) repo SHAs, slot, and loaded JAR checksums.
