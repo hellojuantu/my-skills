@@ -24,7 +24,7 @@ Define the [shared connection check](../../references/verification-session.md#te
 test_ds_connection TiDB "${CC_TIDB_DS_ID:?Select a registered TiDB datasource ID}"
 ```
 
-Keep the connection evidence with the doctor receipt.
+Keep the connection evidence with the doctor receipt. On success, Console reads the TiDB server version and refreshes the registration's `version` field. Compare `cc query-ds --data-source-id "$CC_TIDB_DS_ID" | jq -r .version` with the native `SELECT VERSION()` result when checking that field.
 
 ## Gotchas
 
