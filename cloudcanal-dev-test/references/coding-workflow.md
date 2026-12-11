@@ -1,6 +1,6 @@
 # Use pstack in the CloudCanal workspace
 
-Start with [poteto-mode](../../pstack/skills/poteto-mode/SKILL.md) or the [pstack README](../../pstack/README.md). Delegate through [T3 MCP](../../t3-setup/SKILL.md#delegate-through-t3). Keep local integration outside the [upstream pstack package](../../pstack/LICENSE).
+Start with [poteto-mode](../../pstack/skills/poteto-mode/SKILL.md). Its T3 entry delegates through [T3 MCP](../../t3-setup/SKILL.md#delegate-through-t3).
 
 ## Workspace rules
 

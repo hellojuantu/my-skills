@@ -12,6 +12,8 @@ A message that asks for work, such as "use pstack to fix this bug", is not a hel
 
 This file maps questions to the skills and guide pages that hold the answers. Those files own the details. Read the file you route to before you quote it, and trust it when it disagrees with this map. The links here point into the installed plugin, which the user may not be able to open, so give the user the file's public copy: `https://github.com/cursor/plugins/blob/main/pstack/` followed by its path.
 
+In T3 Code, answer installation, model selection, budget, and delegation questions from the local [T3 setup skill](../../../t3-setup/SKILL.md). Use [poteto-mode](../poteto-mode/SKILL.md) as the workflow entry and cite the local files.
+
 ## Find out what they need
 
 Infer the need from the message and the conversation. A named situation, such as "which skill reviews a PR?", goes straight to its section. If the need is still unclear, ask one multiple-choice question with these options, then answer only the section they pick:
