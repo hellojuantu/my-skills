@@ -16,14 +16,22 @@ Open a [verification session](../../references/verification-session.md) and run 
 
 ```bash
 : "${CC_TIDB_DB:?Export the TiDB source database}" "${CC_TIDB_TABLE:?Export its table name}"
-cc list-dbs --data-source-id "$CC_TIDB_SOURCE_ID" --cluster-id "$CC_CLUSTER_ID" |
+# Use the network selected in the wizard (PRIVATE or PUBLIC).
+host_type=${CC_TIDB_HOST_TYPE:-PRIVATE}
+cc list-dbs --data-source-id "$CC_TIDB_SOURCE_ID" --cluster-id "$CC_CLUSTER_ID" --host-type "$host_type" |
     jq -e --arg db "$CC_TIDB_DB" '
         map(select(.dbName == $db)) | select(length == 1) | .[0] | {dbName}' \
     > "$CC_VERIFY_RUN/tidb-picker-db.json"
-cc list-tables --data-source-id "$CC_TIDB_SOURCE_ID" --cluster-id "$CC_CLUSTER_ID" --db "$CC_TIDB_DB" |
+host=$(cc query-ds --data-source-id "$CC_TIDB_SOURCE_ID" |
+    jq -er --arg type "$host_type" 'if $type == "PRIVATE" then .privateHost else .publicHost end | strings | select(length > 0)')
+cc call-service --service ccDataSourceTableListNew \
+    --set dataSourceId="$CC_TIDB_SOURCE_ID" --set clusterId="$CC_CLUSTER_ID" \
+    --set type=TiDB --set hostType="$host_type" --set host="$host" --set dbName="$CC_TIDB_DB" \
+    --set endPointType=SOURCE --set tableSelectMode=LIST_ALL_AND_SELECT --set 'whiteTabs=[]' |
     jq -e --arg db "$CC_TIDB_DB" --arg table "$CC_TIDB_TABLE" \
         --argjson ds "$CC_TIDB_SOURCE_ID" --argjson cluster "$CC_CLUSTER_ID" '
-        map(select(.dbName == $db and .tableName == $table)) | select(length == 1) | .[0]
+        select((.code | tostring) == "1") | .data
+        | map(select(.dbName == $db and .tableName == $table)) | select(length == 1) | .[0]
         | {dataSourceId: $ds, clusterId: $cluster, dbName, tableName, tableType, hasPk, hasUk}' \
     > "$CC_VERIFY_RUN/tidb-picker-table.json"
 ```
@@ -51,4 +59,4 @@ jq -en --slurpfile picker "$CC_VERIFY_RUN/tidb-picker-table.json" \
 
 ## Gotchas
 
-The comparison must return `true`. Keep the native `tableType` such as `BASE TABLE` alongside the fields returned by the picker. The TiDB picker can return `null` for `tableType` and `schemaName`.
+The comparison must return `true`. The source picker requests primary-key metadata with `endPointType=SOURCE`. Unique-key lookup also depends on the Console account setting. Keep the native `tableType` such as `BASE TABLE` alongside the picker result. The picker can return `null` for `tableType` and `schemaName`.
