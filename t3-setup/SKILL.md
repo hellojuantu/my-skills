@@ -1,6 +1,6 @@
 ---
 name: t3-setup
-description: Set up shared skills for T3 Code, check workspace discovery, and recommend available models for pstack tasks. Use for T3 setup or when delegating pstack work through T3 MCP.
+description: Set up shared skills for T3 Code, check workspace discovery, and configure default pstack models from the current providers. Use for T3 setup or when delegating pstack work through T3 MCP.
 ---
 
 # T3 setup
@@ -16,19 +16,17 @@ Edits take effect through links to this checkout. Rerun the installer after addi
 
 ## Recommend models at setup
 
-When running setup in a T3 conversation, call `orchestrator_capabilities` once in the thread. If `features.appOwnedSubagents` is enabled, consider providers with `canRunChildTask`. For a provider other than the parent's, also require `canRunCrossProviderChildTask`. If none qualify, report that this session has no delegation targets.
+In a T3 conversation, read the saved model profile and use `orchestrator_capabilities` once for the thread. A child target needs `features.appOwnedSubagents` and `canRunChildTask`. A provider other than the parent's also needs `canRunCrossProviderChildTask`. Report any quota or sign-in failure observed in this session and omit the affected targets from the recommendations. If the live catalog is unavailable, leave the saved profile in place.
 
-Finish setup with a short recommendation, including on a repeat install. Name the eligible providers. For each task, suggest a catalog model and use a supported effort level when offered. Label a model as tested only after a child completes successfully. Report any quota or sign-in failure observed in this session and omit the affected targets from the recommendations.
+For `t3-setup` model configuration, follow the [pstack budget and role guidance](../pstack/skills/setup-pstack/SKILL.md#3-budget-map-and-confirm) and configure the [T3 model profile](references/pstack-models.md).
 
-| Task | How to choose |
-| --- | --- |
-| Implement a feature or fix a difficult bug | Prefer the available pstack implementation model at the user's budget. If that family is unavailable, suggest the current model or another capable model and say why. |
-| Run a bounded verification | Use the pstack worker choice with a lower effort for a mechanical check. Name the command or observation the worker should return. |
-| Review independently | Choose a different model vendor from the implementation when available. Two providers serving the same vendor count as one vendor for this purpose. |
-
-Use the current [pstack role and budget guidance](../pstack/skills/setup-pstack/SKILL.md#3-budget-map-and-confirm) for the recommendation. Report any role that the current catalog cannot fill. If T3 MCP is unavailable, report that model availability is unverified. Keep the choices in the setup reply so the user can change them per task.
+1. Offer `large`, `medium`, and `small`, with the saved budget as the starting point. Use pstack's `large` default on first setup.
+2. Show a recommended provider, model, and supported effort for each role. Group roles with the same selection. Keep existing valid choices as defaults and flag any that need a new choice. Use available models that fit the work when an upstream default is missing. Choose distinct model vendors for independent review when possible.
+3. Validate the complete preview and let the user accept it or change specific roles and panel seats. Save the exact profile only after the user confirms it. A request for recommendations alone ends with the preview.
 
 ## Delegate through T3
+
+If a pstack entry was opened through an installed skill link, resolve its real path before following checkout-relative references. You can also open this skill by name and use the mapping here.
 
 Use `delegate_task` with the [pstack workflow mappings](references/pstack.md). If T3 MCP is unavailable, report the blocked delegation and continue any local steps.
 
