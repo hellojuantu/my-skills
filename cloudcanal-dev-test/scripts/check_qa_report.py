@@ -24,10 +24,12 @@ INLINE_CODE = re.compile(r"(?<![\\`])(`+)(?!`)([^\n]*?)(?<!`)\1(?!`)")
 CONFIG_LABEL = re.compile(r"(?:任务|作业)(?:配置|参数)[ \t]*(?:为|[:：])?[ \t]*$")
 CONFIG_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*[ \t]*=(?![=>]).*")
 RELEASE_NOTE = ("修复", "优化", "支持", "开放")
-QUERY = re.compile(r"(?<![A-Za-z])(?:SELECT|INSERT|UPDATE|CREATE)(?![A-Za-z])", re.IGNORECASE)
+QUERY = re.compile(r"(?<![A-Za-z])(?:SELECT|INSERT|UPDATE|CREATE|GET|MGET|HGETALL|LRANGE|PTTL|INFO)(?![A-Za-z])", re.IGNORECASE)
+LINK_TARGET = re.compile(r"(?:\]\([ \t]*|^ {0,3}\[[^\]\n]+\]:[ \t]*)(?:<([^>\n]+)>|([^\s)]+))", re.MULTILINE)
+LINK_SCHEME = re.compile(r"^([a-z][a-z0-9+.-]*):", re.IGNORECASE)
 
 
-def visible_text(source):
+def visible_text(source, include_code=True):
     fence = ""
     lines = []
     for line in re.sub(r"<!--.*?-->", "", source, flags=re.DOTALL).splitlines():
@@ -35,10 +37,8 @@ def visible_text(source):
         if fence:
             if marker and marker[1].startswith(fence) and not marker[2].strip():
                 fence = ""
-            elif line.lstrip().startswith("#"):
-                lines.append(line.replace("#", " ", 1))
-            else:
-                lines.append(line)
+            elif include_code:
+                lines.append(line.replace("#", " ", 1) if line.lstrip().startswith("#") else line)
         elif marker:
             fence = marker[1]
         else:
@@ -97,6 +97,15 @@ def problems(report, template, version):
         return [f"Use one title followed by {headings} in the order in {TEMPLATE.name}."]
 
     errors = []
+    prose = INLINE_CODE.sub("", visible_text(report, include_code=False))
+    for match in LINK_TARGET.finditer(prose):
+        target = match[1] or match[2]
+        if target.startswith("#"):
+            continue
+        scheme = LINK_SCHEME.match(target)
+        if not scheme or len(scheme[1]) == 1 or scheme[1].lower() in ("file", "t3-context", "t3-thread", "vscode"):
+            errors.append(f"Put the instructions and expected results in the report and remove the local link: {target}")
+            break
     title = TITLE.fullmatch(sections[0][0][2].strip())
     if not title or (version and title[1] != version):
         example = f"[{version}]分支名[开发人]" if version else "[版本号]分支名[开发人] or 分支名[开发人]"
