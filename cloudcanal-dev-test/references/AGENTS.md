@@ -9,7 +9,7 @@
 - 增量收尾：本轮新建并启动的增量验收任务按 [停任务](browser-job.md#stop-a-new-incremental-acceptance-job) 确认 `STOP`。并行验收的单个任务完成全部验证后即摘除并校验 Worker 分配。中途暂停仍按停任务流程，用户要求保留就记录状态。
 - 反向合并 `dev`：按 [工作区规则](coding-workflow.md#workspace-rules) 逐仓库合并后跑 `check_dev_merges.py`。
 - 提测文档：在用户原稿上改，按 [提测文档](coding-workflow.md#update-the-manual-qa-document) 用 `check_qa_report.py` 校验。
-- Java 规范：按 [Java 格式与可读性](../skills/cc-java-format/SKILL.md) 边改边排；单独跑 IDEA 格式化前先列范围等确认；提交前只做只读检查。
+- Java 规范见 [java-format](../../java-format/SKILL.md)。编写时整理格式，单独运行 IDEA 格式化前列出范围并确认，提交前只做只读检查。
 - 一个同步任务一个进程：Sidecar 用 `startTask.sh` 启动 `TaskCoreApplication`；停任务时 `stopTask.sh` 对进程发 `kill`，各组件的 `stop()` 在 JVM 关闭钩子里执行。`start()` 失败时进程 `System.exit(-1)`，Sidecar 按 Console 的状态重新拉起。
 - 停止路径上被打断只影响日志。不要为了少打日志加中断判断、`running` 判断或关闭标记。要防的是会让位点越过未写入数据的情况，例如写入车道里的中断不能交给跳错策略。停止时 `SystemExistUncaughtExceptionHandler` 被触发不会打断关闭钩子。
 - 改 Console 或槽位脚本后，在 `my-skills` 运行 `python3 -m unittest discover -s cloudcanal-console-automation/tests -p test_agent_corrections.py`。

@@ -197,9 +197,7 @@ def layout_findings(sources, additions, deleted_gaps, before_sources=None, *, pr
 
         if rule in TEAM_RULES:
             first, last = bounds
-            in_scope = rule != "start-cleanup" or "/worker/" in "/" + path
-            if rule == "test-resource-path":
-                in_scope = is_test_java(path)
+            in_scope = rule != "test-resource-path" or is_test_java(path)
             if in_scope and changed_region(first, last, changed, deleted):
                 yield rule, f"{path}:{first}: {detail}"
             continue

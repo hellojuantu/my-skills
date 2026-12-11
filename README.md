@@ -13,5 +13,6 @@ Read the entry skills in this order.
 5. [cloudcanal-console-automation](cloudcanal-console-automation/SKILL.md). On a Console that is already signed in, manage datasources, operate jobs, and check results.
 6. [datasource-lab](datasource-lab/SKILL.md). Use this for test databases, connections, and inspections on Mini.
 7. [juantu-mode](juantu-mode/SKILL.md). Read this when the user asks you to work in Juantu's way. Codex and Cursor use the same file.
+8. [java-format](java-format/SKILL.md). Review Java and MyBatis changes from any Git project. To install just this skill, link this directory into your user skills directory.
 
 For CloudCanal acceptance, choose a datasource feature or a sync route in the [feature map](cloudcanal-dev-test/features/README.md).

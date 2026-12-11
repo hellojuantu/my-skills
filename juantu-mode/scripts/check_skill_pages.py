@@ -11,6 +11,7 @@ OWNED = (
     "AGENTS.md",
     "README.md",
     "codex-setup",
+    "java-format",
     "juantu-mode",
     "cloudcanal-dev-test",
     "cloudcanal-console-automation",

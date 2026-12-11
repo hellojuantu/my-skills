@@ -45,7 +45,7 @@ def run_format(repo, *args):
     )
 
 
-class CcJavaFormatTests(unittest.TestCase):
+class JavaFormatIntegrationTests(unittest.TestCase):
     def test_clean_production_class_passes_worktree_and_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = init_repo(Path(tmp))
@@ -391,6 +391,9 @@ public class DocDemo {
             local_xml.write_text("<profiles/>", encoding="utf-8")
             resolved_local = cjqw.resolve_formatter_config(repo_a)
             self.assertEqual((local_xml.resolve(), "canal-format"), resolved_local)
+
+            local_xml.write_text('<profiles><profile name="billing-style"/></profiles>', encoding="utf-8")
+            self.assertEqual((local_xml.resolve(), "billing-style"), cjqw.resolve_formatter_config(repo_a))
 
             # Repo-local .idea/eclipseCodeFormatter.xml overrides repo-local codeformat.xml.
             custom_xml = repo_a / "config/custom-format.xml"

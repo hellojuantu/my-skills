@@ -1,4 +1,4 @@
-"""Check Java formatting and qualified-access wraps against the current project's canal-format profile."""
+"""Check Java formatting and qualified-access wraps against the project's Eclipse formatter profile."""
 
 import bisect
 import difflib
@@ -58,6 +58,16 @@ def eclipse_jar():
     return next(iter(jars), None)
 
 
+def default_profile_name(path):
+    try:
+        profiles = list(ET.parse(path).getroot().iter("profile"))
+    except ET.ParseError:
+        return DEFAULT_PROFILE_NAME
+    if len(profiles) == 1 and profiles[0].get("name"):
+        return profiles[0].get("name")
+    return DEFAULT_PROFILE_NAME
+
+
 def parse_idea_formatter_config(project_root):
     config_file = project_root / ".idea/eclipseCodeFormatter.xml"
     if not config_file.is_file():
@@ -82,7 +92,7 @@ def parse_idea_formatter_config(project_root):
         resolved = (project_root / resolved).resolve()
     if not resolved.is_file():
         return None
-    profile_name = options.get("selectedJavaProfile") or DEFAULT_PROFILE_NAME
+    profile_name = options.get("selectedJavaProfile") or default_profile_name(resolved)
     return resolved, profile_name
 
 
@@ -94,7 +104,7 @@ def resolve_formatter_config(repo):
 
     local_profile = repo / "codeformat.xml"
     if local_profile.is_file():
-        return local_profile, DEFAULT_PROFILE_NAME
+        return local_profile, default_profile_name(local_profile)
 
     if repo.parent != repo:
         if parent_config := parse_idea_formatter_config(repo.parent):
@@ -134,7 +144,7 @@ def format_profile_label(repo, profile_path, profile_name):
 def report_qualifier_wraps(repo, files, additions=None, *, sources=None, require_tool=True):
     resolved = resolve_formatter_config(repo)
     if resolved is None:
-        print("canal-format preview unavailable (no codeformat.xml or .idea/eclipseCodeFormatter.xml found for this project)")
+        print("Formatter preview unavailable (no codeformat.xml or .idea/eclipseCodeFormatter.xml found for this project)")
         return False
 
     profile, profile_name = resolved
@@ -143,7 +153,7 @@ def report_qualifier_wraps(repo, files, additions=None, *, sources=None, require
     bundled_java = Path("/Applications/IntelliJ IDEA.app/Contents/jbr/Contents/Home/bin/java")
     java = str(bundled_java) if bundled_java.is_file() else shutil.which("java")
     if jar is None or not jar.is_file() or java is None:
-        print(f"canal-format preview ({label}) unavailable (requires Java and IntelliJ Eclipse Formatter; set CC_ECLIPSE_FORMATTER_JAR)")
+        print(f"{profile_name} preview ({label}) unavailable (requires Java and IntelliJ Eclipse Formatter; set CC_ECLIPSE_FORMATTER_JAR)")
         return bool(require_tool)
 
     runner = Path(__file__).with_name("JavaFormatPreview.java")
@@ -168,7 +178,7 @@ def report_qualifier_wraps(repo, files, additions=None, *, sources=None, require
             text=True,
         )
         if result.returncode:
-            print(f"canal-format preview ({label}) failed")
+            print(f"{profile_name} preview ({label}) failed")
             print(result.stderr.rstrip())
             return True
 
@@ -192,7 +202,7 @@ def report_qualifier_wraps(repo, files, additions=None, *, sources=None, require
                     )
 
         print(
-            f"canal-format preview ({label}) covered all {len(files)} Java files "
+            f"{profile_name} preview ({label}) covered all {len(files)} Java files "
             f"({len(wrap_findings)} qualifier breaks, {len(drift_findings)} format diffs on changed lines)"
         )
         for finding in wrap_findings:

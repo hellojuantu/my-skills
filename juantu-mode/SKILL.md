@@ -13,7 +13,7 @@ Match the current request to a rule below before you act.
 - If a change touches more than one repository or alters existing behavior, state the scope and wait for plan approval.
 - If the user asks about a bug or how code works, open with what the user sees.
 - If the user asks for a beginner walkthrough of a protocol, parser, or marker, trace one worked example in chat.
-- If you edit or format Java, run [cc-java-format](../cloudcanal-dev-test/skills/cc-java-format/SKILL.md) for structural rules and apply the reading-order rules below for judgment calls.
+- If you edit or format Java, run [java-format](../java-format/SKILL.md) for structural rules and apply the reading-order rules below for judgment calls.
 - If the same class of mistake has been corrected twice, fix it structurally per [correct](../pstack/skills/correct/SKILL.md). Delete any checker that only searches skill text.
 - If the user asks for [poteto-mode](../pstack/skills/poteto-mode/SKILL.md), follow its playbooks and delegate subagents per [Codex agents](../codex-setup/SKILL.md#codex-agents). Route boundary work to [architect](../pstack/skills/architect/SKILL.md), plan comparisons to [arena](../pstack/skills/arena/SKILL.md), parallel lookups to [swarm](../pstack/skills/swarm/SKILL.md), and caller audits to [blast-radius](../pstack/skills/blast-radius/SKILL.md).
 
@@ -61,7 +61,7 @@ Reuse the closest existing pattern in the repository and change only this round'
 - Make each decision at the earliest line that can make it, and return as soon as a guard fails.
 - Write unrelated exits as separate `if` statements. Check null, confirm the type, and then read the field.
 - Keep conditions short. Split a branch that validates, calls, and chooses a return value into a guard `if` and a normal `return`.
-- Keep project-specific rules inside that project. Let linters such as [cc-java-format](../cloudcanal-dev-test/skills/cc-java-format/SKILL.md) enforce mechanical style instead of repeating lint rules here.
+- Keep project-specific rules inside that project. Use [java-format](../java-format/SKILL.md) for mechanical style checks.
 
 ## Deliver observed results
 

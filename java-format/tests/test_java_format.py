@@ -444,7 +444,7 @@ class JavaFormatTest(unittest.TestCase):
             self.assertIn("unrecognized arguments", partial.stderr)
 
     def test_team_rules_flag_only_new_violations(self):
-        old_writer = """package demo.worker;
+        old_writer = """package com.clougence.cloudcanal.demo.worker;
 
 final class Writer {
 
@@ -486,19 +486,35 @@ final class Writer {
 """
         with TemporaryDirectory() as directory:
             repo = Path(directory)
-            writer = repo / "src/main/java/demo/worker/Writer.java"
+            path = "src/main/java/com/clougence/cloudcanal/demo/worker/"
+            writer = repo / path / "Writer.java"
             writer.parent.mkdir(parents=True)
             git(repo, "init", "-q")
             writer.write_text(old_writer + "}\n", encoding="utf-8")
             commit_changes(repo, "Base with an existing package-private final class and message-only log")
             writer.write_text(old_writer + new_methods + "}\n", encoding="utf-8")
-            (repo / "src/main/java/demo/worker/Added.java").write_text("package demo.worker;\n\nfinal class Added {\n}\n", encoding="utf-8")
+            (writer.parent / "Added.java").write_text("package com.clougence.cloudcanal.demo.worker;\n\nfinal class Added {\n}\n", encoding="utf-8")
+            other = repo / "src/main/java/demo/worker/Other.java"
+            other.parent.mkdir(parents=True)
+            other.write_text("""package demo.worker;
+
+public class Other {
+
+    public void start() {
+        try {
+            open();
+        } catch (Exception e) {
+            close();
+            throw e;
+        }
+    }
+}
+""", encoding="utf-8")
 
             lines = writer.read_text(encoding="utf-8").splitlines()
             start_catch = lines.index("        } catch (Exception e) {", 10) + 1
             negated = lines.index("        if (!StringUtils.isBlank(text)) {") + 1
             message_only = lines.index("            log.error(ex.getMessage());") + 1
-            path = "src/main/java/demo/worker/"
             expected = [
                 f"{path}Added.java:3: Make this top-level class public and keep it in its own file.",
                 f"{path}Added.java:3: Remove final from this top-level class. New classes stay non-final.",
