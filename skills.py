@@ -255,7 +255,6 @@ def main(argv=None):
     parser.add_argument("action", choices=("install", "check"))
     parser.add_argument("target", choices=("t3",))
     parser.add_argument("--user-home", type=Path, default=Path.home(), help="user directory for an isolated installation")
-    parser.add_argument("--legacy-codex-links", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--codex-home", type=Path, help="Codex config directory (default: CODEX_HOME or ~/.codex)")
     parser.add_argument("--workspace", type=Path, default=Path.cwd(), help="workspace to look up in T3 and Muse")
     parser.add_argument("--t3-home", type=Path, help="T3 base directory (default: T3CODE_HOME or ~/.t3)")
@@ -268,25 +267,16 @@ def main(argv=None):
     config_root = Path(os.environ.get("XDG_CONFIG_HOME") or user_dir / ".config") if live_user else user_dir / ".config"
     muse_dir = config_root / "muse"
     roots = {"codex": codex_dir / "skills", "grok-build": user_dir / ".cursor/skills", "muse": muse_dir / "skills"}
-    providers = ("codex",) if args.legacy_codex_links else PROVIDERS
     skills = catalog(REPO)
     historical = historical_skills(REPO)
     changes = {}
-    for provider in providers:
-        if provider in roots:
-            entries = {**skills, "pstack": REPO / "pstack"} if provider == "codex" else skills
-            changes.update(link_changes(roots[provider], entries, REPO, historical))
+    for provider, root in roots.items():
+        entries = {**skills, "pstack": REPO / "pstack"} if provider == "codex" else skills
+        changes.update(link_changes(root, entries, REPO, historical))
     config = user_dir / ".gemini/config/skills.json"
-    updated = google_config(config, skills, historical) if "antigravity" in providers else None
+    updated = google_config(config, skills, historical)
     check = args.action == "check"
     issues = []
-    if not args.legacy_codex_links:
-        agent_command = [sys.executable, str(REPO / "t3-setup/scripts/install.py"), "--agents-only", "--codex-home", str(codex_dir)]
-        result = subprocess.run(agent_command + (["--check"] if check else []), check=False)
-        if result.returncode:
-            if not check:
-                return result.returncode
-            issues.append("Codex agent installation needs attention")
     if check:
         issues.extend(f"{'Retire' if source is None else 'Link'} {dest}" for dest, (_, source) in changes.items())
         if updated is not None:
@@ -295,14 +285,16 @@ def main(argv=None):
         apply_links(changes)
         if updated is not None:
             write_config(config, updated)
-    for provider in providers:
+    for provider in PROVIDERS:
         print(f"{provider} source: {config if provider == 'antigravity' else roots[provider]}")
     print(f"Repository has {len(skills)} skills. Link changes: {len(changes)}.")
+    if not check:
+        print("Run t3-setup in a T3 conversation for pstack model recommendations from the current providers.")
     if updated is not None:
         print(f"Antigravity skill roots {'need an update' if check else 'updated'} in {config}")
-    if check and "muse" in providers and live_user:
+    if check and live_user:
         issues.extend(muse_check(args.workspace.resolve(), skills, user_dir, muse_dir))
-    if check and args.target == "t3":
+    if check:
         base = args.t3_home or (os.environ.get("T3CODE_HOME") if live_user else None) or user_dir / ".t3"
         issues.extend(check_t3(Path(base).expanduser(), args.workspace.resolve(), skills, historical.keys() - skills.keys(), live_user))
     for issue in issues:

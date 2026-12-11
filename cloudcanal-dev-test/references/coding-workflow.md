@@ -1,6 +1,6 @@
-# Connect pstack to Codex and Claude
+# Use pstack in the CloudCanal workspace
 
-Upstream `pstack/` lives untouched under its [MIT license](../../pstack/LICENSE); start from [poteto-mode](../../pstack/skills/poteto-mode/SKILL.md) or [README](../../pstack/README.md). Dispatch named agents per [Codex agents](../../t3-setup/SKILL.md#codex-agents).
+Start with [poteto-mode](../../pstack/skills/poteto-mode/SKILL.md) or the [pstack README](../../pstack/README.md). Delegate through [T3 MCP](../../t3-setup/SKILL.md#delegate-through-t3). Keep local integration outside the [upstream pstack package](../../pstack/LICENSE).
 
 ## Workspace rules
 

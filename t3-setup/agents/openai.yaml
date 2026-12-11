@@ -1,3 +1,3 @@
 interface:
   display_name: "T3 Setup"
-  short_description: "Install and check shared skills for T3"
+  short_description: "Set up T3 skills and recommend models for pstack"

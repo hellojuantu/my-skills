@@ -2,12 +2,12 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 
-SCRIPT = Path("cloudcanal-dev-test/skills/cc-setup/scripts/link-skills.sh")
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[1]
 
 
 class LinkSkillsTest(unittest.TestCase):
@@ -16,7 +16,8 @@ class LinkSkillsTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
         self.checkout = self.root / "my skills"
-        self.install = self.root / "installed" / "skills"
+        self.user_home = self.root / "user"
+        self.install = self.user_home / ".codex/skills"
         self.install.mkdir(parents=True)
         self.dest = self.install / "pstack"
         self.legacy = self.checkout / ".codex/skills/pstack"
@@ -25,14 +26,11 @@ class LinkSkillsTest(unittest.TestCase):
             entry.mkdir(parents=True)
             if skill != "pstack":
                 (entry / "SKILL.md").write_text(f"---\nname: {skill}\ndescription: Test skill\n---\n")
-        installer = self.checkout / SCRIPT
-        installer.parent.mkdir(parents=True)
-        shutil.copy(REPO / SCRIPT, installer)
         shutil.copy(REPO / "skills.py", self.checkout)
 
     def run_installer(self):
         return subprocess.run(
-            ["sh", str(self.checkout / SCRIPT), "--codex-home", str(self.install.parent)],
+            [sys.executable, str(self.checkout / "skills.py"), "install", "t3", "--user-home", str(self.user_home)],
             capture_output=True,
             text=True,
         )
@@ -87,18 +85,15 @@ class LinkSkillsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(os.readlink(self.dest), str(self.legacy))
 
-    def test_links_juantu_mode_when_invoked_through_the_installed_symlink(self):
+    def test_adds_shared_skills_to_an_existing_partial_installation(self):
         for name in ("pstack", "cloudcanal-dev-test", "datasource-lab", "cloudcanal-console-automation"):
             (self.install / name).symlink_to(self.checkout / name)
-        installed = self.install / "cloudcanal-dev-test/skills/cc-setup/scripts/link-skills.sh"
-        result = subprocess.run(
-            ["sh", str(installed), "--codex-home", str(self.install.parent)],
-            capture_output=True,
-            text=True,
-        )
+        result = self.run_installer()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.install / "juantu-mode").resolve(strict=True), self.checkout / "juantu-mode")
         self.assertEqual((self.install / "java-format").resolve(strict=True), self.checkout / "java-format")
+        self.assertEqual((self.user_home / ".config/muse/skills/java-format").resolve(strict=True),
+                         self.checkout / "java-format")
 
     def test_preserves_current_relative_link_and_existing_directory(self):
         target = os.path.relpath(self.checkout / "pstack", self.install)
