@@ -16,8 +16,15 @@ ln -s "$HOME/.codex/skills/cloudcanal-dev-test/references/AGENTS.md" AGENTS.md
 
 ## Update the manual QA document
 
-Start from [qa-template.md](../assets/qa-template.md) (or edit the user's draft), mark unconfirmed customer/release-time/prerequisite fields pending, and validate with:
+Edit the user's draft or start from [qa-template.md](../assets/qa-template.md). Copy the background fields the user supplies. Mark unknown customers, release dates and prerequisite branches pending.
+
+- For a branch handoff, read its diff against the requested base in each affected repository. Cross-check the changed behavior against configuration definitions and test cases. A fix on a different branch can be a known issue to retest. Only claim the fix on a branch that contains it.
+- Write each requirement as a short customer-facing release note in the style of the [CloudCanal release notes](https://www.clougence.com/docs/releaseNote/rn-cloudcanal-6-7-0-0). Name the affected path, setting and observable change. Repeat that line under 测试. Put exact parameter names, endpoint, defaults, units and the values to enter next to the relevant case.
+- Write for a tester opening the product for the first time. Give the Console actions, sample data, source and target commands in execution order, an observable readiness check, expected values and failure conditions. Use a task table for configuration combinations. For full plus incremental sync, check the initial rows or keys before making the incremental change, then repeat the target query. Use the database's native commands.
+- The handoff must work as a single document. Put the material needed to run and judge each case in the case itself. Leave workstation paths, lab nicknames, historical job IDs, commit inventories and coverage summaries in the engineering record. Identify known failures and pending formal cases where the tester can act on them. Component results alone do not establish a pass for a Console job.
+
+Validate the document. Supply `--version` when the user gives a release version.
 
 ```sh
-python3 ~/.codex/skills/cloudcanal-dev-test/scripts/check_qa_report.py /path/to/report.md --version 6.7.0.1
+python3 ~/.codex/skills/cloudcanal-dev-test/scripts/check_qa_report.py /path/to/report.md
 ```
