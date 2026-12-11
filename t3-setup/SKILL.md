@@ -30,11 +30,7 @@ Use the current [pstack role and budget guidance](../pstack/skills/setup-pstack/
 
 ## Delegate through T3
 
-If T3 MCP is unavailable, report the blocked delegation and continue any local steps.
-
-For a pstack step that calls for a child, use the T3 MCP tool `delegate_task`. Set `role` to match the work, such as `implementation`, `test` or `review`. By default omit `target` to inherit the parent. For a model the user picks with `@`, an accepted recommendation, or a step that requires different model vendors, pass the catalog's exact `target.providerInstanceId`, `target.model` and any selected `target.options`. If a requested model is unavailable, report it and let the user choose.
-
-Use one task brief across providers. Start it with `Read <absolute-path>/worker.md before anything else.` Resolve the checkout's [worker.md](../pstack/skills/poteto-mode/worker.md) and include the workspace path, the task and the evidence the child should return. The child receives only the brief. [T3 subagents](https://t3.codes/docs/subagents)
+Use `delegate_task` with the [pstack workflow mappings](references/pstack.md). If T3 MCP is unavailable, report the blocked delegation and continue any local steps.
 
 ## Troubleshoot discovery
 

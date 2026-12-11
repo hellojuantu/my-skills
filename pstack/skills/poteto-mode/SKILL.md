@@ -10,7 +10,7 @@ color: yellow
 
 Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
 
-In T3 Code, read [Delegate through T3](../../../t3-setup/SKILL.md#delegate-through-t3) before choosing a playbook. Apply it to this run and to every playbook or skill it invokes. Where a step calls for Cursor's `Task`, a named agent, or a Cursor model slug, use the T3 delegation rules for the same task. Use the subagent settings below when running in the native harness.
+In T3 Code, use the [T3 workflow mappings](../../../t3-setup/references/pstack.md) for delegation in this session and its playbooks. Keep the selected playbook's scope, inputs, and passing criteria. The native tool, agent, and model defaults in the instructions below apply in the native harness.
 
 ## Non-negotiables
 
