@@ -95,11 +95,11 @@ curl --fail --silent --show-error http://127.0.0.1:2379/pd/api/v1/status
 Playground listens on loopback by default. Add `--host 0.0.0.0` only on an isolated network when a remote worker must
 connect, and firewall every SQL/PD/TiKV port. Never expose a root/no-password cluster publicly.
 
-Stop with `Ctrl+C`, then inspect and clean the exact instance:
+Stop with `Ctrl+C`. Select this run's playground by its name in `tiup status`.
 
 ```bash
 tiup status
-tiup clean <Name-from-tiup-status>
+tiup clean "${CC_TIDB_PLAYGROUND_NAME:?Set the exact TiUP instance name for this run}"
 ```
 
 Never use `tiup clean --all` on a shared machine.
@@ -341,12 +341,12 @@ export CC_TIDB_IT_RANDOM_SEED=20260714
 ./gradlew :ds-tidb:cleanTest :ds-tidb:test --no-build-cache
 
 python3 \
-  "$HOME/.codex/skills/cloudcanal-dev-test/skills/tidb/cdc-integration/scripts/verify_junit_results.py" \
+  "$HOME/.codex/skills/cloudcanal-dev-test/features/tidb/scripts/verify_junit_results.py" \
   ds-plugins/ds-tidb/build/test-results/test
 
 export CC_COVERAGE_BASE='<merge-base-or-HEAD-for-local-uncommitted-diff>'
 python3 \
-  "$HOME/.codex/skills/cloudcanal-dev-test/skills/tidb/cdc-integration/scripts/verify_changed_coverage.py" \
+  "$HOME/.codex/skills/cloudcanal-dev-test/features/tidb/scripts/verify_changed_coverage.py" \
   --report ds-plugins/ds-tidb/build/reports/jacoco/test/jacocoTestReport.xml \
   --source-root ds-plugins/ds-tidb/src/main/java \
   --base "$CC_COVERAGE_BASE"

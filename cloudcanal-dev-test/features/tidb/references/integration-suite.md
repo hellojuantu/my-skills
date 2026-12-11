@@ -1,8 +1,3 @@
----
-name: cloudcanal-tidb-cdc-integration-test
-description: Run and report CloudCanal TiDB source integration tests, including the ds-tidb baseline, real TiDB datasource connectivity, Row V1/V2 all-physical-type insert/update/delete and checkpoint recovery, and the 18-case source-to-target CDC fault suite. Use when validating TiDB decoder changes, reproducing TiKV CDC failures, preparing a TiDB playground, checking skipped real tests, or producing evidence for a complete TiDB CDC regression.
----
-
 # CloudCanal TiDB CDC Integration Test
 
 Execute only the scope the user requests, but never let a smaller layer stand in for a larger one:
@@ -16,12 +11,12 @@ Report `BLOCKED`, `NOT RUN`, and `NOT TRIGGERED` honestly. Never convert them to
 ## Select and load references
 
 - For native/TiUP/Docker setup, Layer A/B commands, environment variables, decoder coverage, JSON expectations, and
-  JUnit verification, read [references/environment-and-decoder.md](references/environment-and-decoder.md) completely.
+  JUnit verification, read [Environment and decoder](environment-and-decoder.md) completely.
 - Before reviewing or changing type decoding,
-  read [references/upstream-type-sources.md](references/upstream-type-sources.md) completely. Use its pinned TiFlow,
+  read [Upstream type sources](upstream-type-sources.md) completely. Use its pinned TiFlow,
   TiDB, and tikv-client paths as the comparison baseline.
 - For any CloudCanal end-to-end, fault, DDL, partition, restart, GC, log, metric, or 18-case request,
-  read [references/e2e-case-plan.md](references/e2e-case-plan.md) completely.
+  read [CDC case plan](e2e-case-plan.md) completely.
 - For a full suite, read both references before changing the environment.
 
 ## Enforce safety gates
@@ -53,10 +48,10 @@ Do not use Layer A as evidence for real SQL, PD, TiKV CDC, checkpoint, or target
 3. Create a dedicated database and export every `CC_TIDB_IT_*` variable. Do not use Gradle `-D` properties; this build
    does not forward them to the test JVM.
 4. Run the entire `:ds-tidb:test` task with `cleanTest` and `--no-build-cache`, without test filters.
-5. Run `scripts/verify_junit_results.py` against the generated result directory.
+5. Run [verify_junit_results.py](../scripts/verify_junit_results.py) against the generated result directory.
 6. Run the fixed 78-column table, the focused charset table, and the default 256 deterministic random Row V1/V2 fixture
    pairs unless the user explicitly requests a larger count. Preserve the reported seed for reproduction.
-7. Run `scripts/verify_changed_coverage.py` against the generated JaCoCo XML with the correct diff base and require
+7. Run [verify_changed_coverage.py](../scripts/verify_changed_coverage.py) against the generated JaCoCo XML with the correct diff base and require
    100% changed executable-line coverage.
 8. Require the datasource smoke test and the real Row V1/V2 lifecycle test to exist and execute, and require aggregate
    `failures=0`, `errors=0`, `skipped=0`.
@@ -70,7 +65,7 @@ Use filtered test classes only to diagnose a failure. Never report a filtered ru
 2. If the executing Codex environment provides the `cloudcanal-console-automation` skill, load it before creating,
    changing, stopping, restarting, or deleting the CloudCanal task. Otherwise use the deployment's supported console/API
    and record the exact operation; never invent an endpoint or payload.
-3. Before creating the CloudCanal task, apply `scripts/tidb-cdc-integration-schema.sql` to the dedicated source
+3. Before creating the CloudCanal task, apply [tidb-cdc-integration-schema.sql](../scripts/tidb-cdc-integration-schema.sql) to the dedicated source
    database. The script drops and recreates seven test tables.
 4. Create a new full+increment CloudCanal task to a dedicated target. Enable DDL sync and subscribe all seven tables.
 5. Wait for full sync, puller initialization, resolvedTs, and checkpoint progress.
