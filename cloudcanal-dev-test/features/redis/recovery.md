@@ -76,13 +76,15 @@ Set `CC_WORKSPACE` to the absolute `cc_new` path, `CC_DEV_TEST` to the skill dir
            def decoded: if type == "string" then fromjson else . end;
            .dataTasks[] | select(.dataTaskType == "INCREMENT" and .dataTaskId == $task)
            | (.taskPosition | decoded) as $pos
-           | ($pos.commonIncrePosStr | decoded | map({dbIndex, offset, initialSync, master})) as $entries
-           | select(any($entries[]; (.offset | type) == "number"))
+           | ($pos.commonIncrePosStr | decoded | map({dbIndex, offset, initialSync, master, masterReplId})) as $entries
+           | select(any($entries[]; .master == true and .initialSync == false and .dbIndex == 3
+               and (.offset | type) == "number" and .offset >= 0
+               and (.masterReplId | type) == "string" and (.masterReplId | length) > 0))
            | {taskId: .dataTaskId, positionTimestamp: $pos.positionTimestamp, entries: $entries}'
    }
    ```
 
-   Set `TASK_ID` to the original incremental task ID. Save `redis_checkpoint "$job_id" "$TASK_ID"` during the pause and again after both keys arrive. Validate the original create receipt against the resumed state.
+   For these dedicated standalone DB 3 fixtures, wait for the baseline DB 3 write to appear in the saved checkpoint before stopping. The initial position created with the job can already have a numeric offset. Set `TASK_ID` to the original incremental task ID. Save `redis_checkpoint "$job_id" "$TASK_ID"` during the pause and again after both keys arrive. Validate the original create receipt against the resumed state.
 
    ```sh
    python3 "$CC_DEV_TEST/scripts/check_console_jobs.py" api-job \
