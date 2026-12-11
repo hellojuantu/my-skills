@@ -108,6 +108,20 @@ class SkillsTest(unittest.TestCase):
             catalog["slashCommands"] = [{"name": "java-format"}]
             self.assertEqual([], skills.menu_issues([catalog], {"java-format": None}, {"cc-java-format"}, True))
 
+    @unittest.skipUnless(shutil.which("node"), "The live T3 catalog client requires Node.js")
+    def test_live_catalog_reads_the_renamed_skill_from_each_enabled_provider(self):
+        runtime = self.base / "userdata/server-runtime.json"
+        runtime.parent.mkdir()
+        runtime.write_text(json.dumps({"origin": "http://127.0.0.1:8080"}))
+        result = subprocess.run(
+            ["node", "--require", str(SETUP / "tests/fixtures/cached-catalog.cjs"),
+             str(SETUP / "scripts/t3-catalog.mjs"), str(self.base), str(self.repo)],
+            capture_output=True, text=True, check=True,
+        )
+        menus = {view["instanceId"]: [skill["name"] for skill in view["skills"]]
+                 for view in json.loads(result.stdout) if view["workspace"]}
+        self.assertEqual({"codex": ["java-format"], "cursor": ["java-format"]}, menus)
+
     def test_disabled_codex_skills_and_muse_native_catalog(self):
         catalogs = [
             {"driver": "codex", "workspace": True,
