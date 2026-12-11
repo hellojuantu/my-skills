@@ -7,8 +7,8 @@ from pathlib import Path
 
 
 DEV_TEST = Path(__file__).resolve().parents[1]
-SCAN_SCRIPT = DEV_TEST / "skills" / "tidb" / "source-test" / "scripts" / "scan_cloudcanal_logs.sh"
-JUNIT_SCRIPT = DEV_TEST / "skills" / "tidb" / "cdc-integration" / "scripts" / "verify_junit_results.py"
+SCAN_SCRIPT = DEV_TEST / "features" / "tidb" / "scripts" / "scan_cloudcanal_logs.sh"
+JUNIT_SCRIPT = DEV_TEST / "features" / "tidb" / "scripts" / "verify_junit_results.py"
 
 
 class TidbScriptsTest(unittest.TestCase):

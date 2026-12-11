@@ -111,7 +111,7 @@ Before creating or starting the CloudCanal task, apply the bundled schema:
 ```bash
 MYSQL_PWD="$CC_SRC_PASS" mysql \
   -h "$CC_SRC_HOST" -P "$CC_SRC_PORT" -u "$CC_SRC_USER" \
-  < "$HOME/.codex/skills/cloudcanal-dev-test/skills/tidb/cdc-integration/scripts/tidb-cdc-integration-schema.sql"
+  < "$HOME/.codex/skills/cloudcanal-dev-test/features/tidb/scripts/tidb-cdc-integration-schema.sql"
 ```
 
 The script drops and recreates these seven tables in `cc_tidb_cdc_test`:
@@ -208,17 +208,17 @@ marker window each time. If none triggers the branch, stop as NOT TRIGGERED inst
 
 ### Case 3: `not_leader` after leader eviction
 
-List stores and select one currently leading subscribed regions:
+List the stores, then set `CC_TIKV_STORE_ID` to the store currently leading the subscribed regions.
 
 ```bash
 tiup ctl:v7.5.7 pd -u "$CC_PD_URL" store
-tiup ctl:v7.5.7 pd -u "$CC_PD_URL" scheduler add evict-leader-scheduler <store-id>
+tiup ctl:v7.5.7 pd -u "$CC_PD_URL" scheduler add evict-leader-scheduler "${CC_TIKV_STORE_ID:?Select the TiKV store for case 3}"
 ```
 
 Continuously write markers for at least eight seconds, then always remove the scheduler:
 
 ```bash
-tiup ctl:v7.5.7 pd -u "$CC_PD_URL" scheduler remove evict-leader-scheduler-<store-id>
+tiup ctl:v7.5.7 pd -u "$CC_PD_URL" scheduler remove "evict-leader-scheduler-${CC_TIKV_STORE_ID:?Use the case 3 store ID}"
 ```
 
 Pass: `not_leader` and subsequent initialization appear in order; every fault-window marker matches. If cleanup fails,

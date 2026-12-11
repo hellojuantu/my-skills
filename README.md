@@ -1,6 +1,6 @@
 # my-skills
 
-Personal skills. Each skill is a folder at the root of this repo.
+Personal skills. Start from the entry points below.
 
 ## Start here
 
@@ -14,4 +14,4 @@ Read the entry skills in this order.
 6. [datasource-lab](datasource-lab/SKILL.md). Use this for test databases, connections, and inspections on Mini.
 7. [juantu-mode](juantu-mode/SKILL.md). Read this when the user asks you to work in Juantu's way. Codex and Cursor use the same file.
 
-Each skill's own `skills/` folder holds the individual procedures. The entry skill takes you there with a path.
+For CloudCanal acceptance, choose a datasource feature or a sync route in the [feature map](cloudcanal-dev-test/features/README.md).
