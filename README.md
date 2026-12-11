@@ -2,6 +2,19 @@
 
 Personal skills. Start from the entry points below.
 
+## Install for Codex
+
+The Codex agent installer requires Python 3.11 or later for the standard library module `tomllib`. Check `python3 --version`. If it is older, use a supported interpreter such as `python3.12` for the installer.
+
+Run these commands from the repository root.
+
+```sh
+python3 codex-setup/scripts/install.py
+sh cloudcanal-dev-test/skills/cc-setup/scripts/link-skills.sh
+```
+
+Start a new Codex session to load the skills.
+
 ## Start here
 
 Read the entry skills in this order.

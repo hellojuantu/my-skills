@@ -9,7 +9,7 @@ Personal pstack agents live in [codex-agents/](codex-agents/). Cursor's `/setup-
 
 ## Initialize this machine
 
-From repo root, run `python3 codex-setup/scripts/install.py` (respects `CODEX_HOME` or `--codex-home`; idempotent and fails before writing on conflicting files/links). Check `agents.enabled` in `config.toml` only if subagents were explicitly disabled, then start a new chat.
+Use Python 3.11 or later and follow the [Codex installation commands](../README.md#install-for-codex). The agent installer accepts `CODEX_HOME` or `--codex-home` for a custom agent installation. You can rerun it. It checks existing files and links for conflicts before writing. If you previously disabled subagents, check `agents.enabled` in `config.toml`.
 
 ## Codex agents
 
