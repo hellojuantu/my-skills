@@ -121,15 +121,26 @@ class PstackModelsTest(unittest.TestCase):
 
     def test_supported_effort_above_pstack_ceiling_is_rejected_for_saved_roles(self):
         original = self.save({"hillclimb": BUILDER})
-        target = {**BUILDER, "options": {"reasoningEffort": "max"}}
-        draft = {**original, "roles": {**original["roles"], "hillclimb": target}}
-        for action, args in (("preview", []), ("save", ["--confirmed"])):
-            with self.subTest(action=action):
-                result = self.proposal(action, draft, *args)
-                self.assertNotEqual(0, result.returncode)
-                self.assertIn("capped at xhigh", result.stderr)
-        override = self.write_json("one-off.json", target)
-        self.assertEqual([target], self.read_result(self.resolve("hillclimb", "--override", override))["targets"])
+        self.catalog["providers"][0]["models"][0]["options"][0]["values"].append("ultra")
+        self.catalog["providers"][1]["models"][0]["options"].append(
+            {"id": "effort", "values": ["high", "xhigh", "ultrathink"]}
+        )
+        targets = (
+            {**BUILDER, "options": {"reasoningEffort": "max"}},
+            {**BUILDER, "options": {"reasoningEffort": "ultra"}},
+            {**REVIEWER, "options": {"effort": "ultrathink"}},
+        )
+        for target in targets:
+            draft = {**original, "roles": {**original["roles"], "hillclimb": target}}
+            for action, args in (("preview", []), ("save", ["--confirmed"])):
+                with self.subTest(action=action, target=target):
+                    result = self.proposal(action, draft, *args)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn("capped at xhigh", result.stderr)
+            override = self.write_json("one-off.json", target)
+            resolved = self.read_result(self.resolve("hillclimb", "--override", override))
+            self.assertEqual([target], resolved["targets"])
+        self.assertEqual(original, self.read_result(self.run_cli("show")))
 
     def test_pstack_budget_for_gemini_neon_panel_seats(self):
         model = {"id": "gemini-4-neon", "options": [

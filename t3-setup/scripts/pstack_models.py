@@ -67,8 +67,8 @@ def check_profile(profile):
             if target in INHERITED:
                 continue
             for name, value in target.get("options", {}).items():
-                if name in EFFORT_OPTIONS and value in ("max", "ultra"):
-                    raise ValueError(f"{role}: pstack profile effort is capped at xhigh")
+                if name in EFFORT_OPTIONS and value not in EFFORTS:
+                    raise ValueError(f"{role}: pstack profile effort is capped at xhigh. Unsupported effort: {value!r}")
     return profile
 
 
