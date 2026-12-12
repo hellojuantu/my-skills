@@ -16,3 +16,7 @@
 - [cloudcanal-dev-test](cloudcanal-dev-test/SKILL.md). Develop CloudCanal and run its tests and acceptance checks.
 - [cloudcanal-console-automation](cloudcanal-console-automation/SKILL.md). Manage datasources and jobs in CloudCanal Console.
 - [datasource-lab](datasource-lab/SKILL.md). Manage test databases on Mini.
+- [cloudcanal-doc](cloudcanal-doc/SKILL.md). Maintain CloudCanal and BladePipe guides, blogs and screenshots.
+  - [docs-screenshots](cloudcanal-doc/skills/docs-screenshots/SKILL.md) captures the Console and checks the article images.
+  - [border-markdown-images](cloudcanal-doc/skills/border-markdown-images/SKILL.md) frames raw screenshots.
+  - [verify-official-site](cloudcanal-doc/skills/verify-official-site/SKILL.md) verifies the local Docusaurus site.
