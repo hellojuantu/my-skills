@@ -17,5 +17,4 @@
 - [cloudcanal-console-automation](cloudcanal-console-automation/SKILL.md). Manage datasources and jobs in CloudCanal Console.
 - [datasource-lab](datasource-lab/SKILL.md). Manage test databases on Mini.
 - [cloudcanal-doc](cloudcanal-doc/SKILL.md). Maintain CloudCanal and BladePipe guides, blogs and screenshots.
-- [verify-reakh](verify-reakh/SKILL.md). Verify ReAkh chat and ideas in Chrome.
-- [verify-reakh-console](verify-reakh-console/SKILL.md). Verify ReAkh registration migrations and concurrent subscription requests.
+- [reakh-ai](reakh-ai/SKILL.md). Verify ReAkh chat recovery, drafts, migrations, and subscriptions.

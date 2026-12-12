@@ -25,8 +25,7 @@ OWNED = (
     "cloudcanal-console-automation",
     "datasource-lab",
     "cloudcanal-doc",
-    "verify-reakh",
-    "verify-reakh-console",
+    "reakh-ai",
 )
 PUNCTUATION = re.compile(r"""[\u2000-\u206F\u2E00-\u2E7F\\'!"#$%&()*+,./:;<=>?@\[\]^`{|}~]""")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
