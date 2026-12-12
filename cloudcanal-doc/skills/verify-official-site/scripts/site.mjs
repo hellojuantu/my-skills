@@ -108,16 +108,22 @@ async function launch(argv) {
   const brandName = flag(argv, '--brand') || 'clougence';
   const brand = brands[brandName];
   if (!brand) die(`Unknown brand ${brandName}. Use clougence, bladepipe, or clouddm.`);
+  const built = argv.includes('--built');
+  if (built && brandName !== 'clougence') die('--built requires the CloudCanal brand');
+  if (built && !fs.existsSync(path.join(repoRoot, 'build', 'search-index.json'))) {
+    die('Build the Chinese search index first: npm run build:clougence -- --locale zh');
+  }
   const requested = Number(flag(argv, '--port') || 4173);
   const port = await freePort(requested);
   fs.mkdirSync(runDir, { recursive: true });
   const logPath = path.join(runDir, 'server.log');
   const logFd = fs.openSync(logPath, 'w');
-  const child = spawn('npm', ['run', brand.npmScript, '--', '--port', String(port), '--host', '127.0.0.1', '--no-open'], {
+  const args = built ? ['serve', '--', '--config', 'docusaurus.config.clougence.ts'] : [brand.npmScript, '--'];
+  const child = spawn('npm', ['run', ...args, '--port', String(port), '--host', '127.0.0.1', '--no-open'], {
     cwd: repoRoot,
     detached: true,
     stdio: ['ignore', logFd, logFd],
-    env: { ...process.env, BROWSER: 'none' },
+    env: { ...process.env, BROWSER: 'none', ...(built && { SITE_BRAND: 'clougence' }) },
   });
   child.unref();
   fs.closeSync(logFd);
@@ -133,12 +139,15 @@ async function launch(argv) {
     startedAt: new Date().toISOString(),
   };
   writeState(state);
+  const logReady = built
+    ? log => /Serving .* directory at:/i.test(log)
+    : log => /Docusaurus website is running at/i.test(log) && /compiled successfully/i.test(log);
   const deadline = Date.now() + 180000;
   let ready = false;
   while (Date.now() < deadline) {
-    if (!alive(child.pid)) die(`Dev server exited. See ${logPath}`);
+    if (!alive(child.pid)) die(`Site server exited. See ${logPath}`);
     const log = fs.readFileSync(logPath, 'utf8');
-    if (/Docusaurus website is running at/i.test(log) && /compiled successfully/i.test(log)) {
+    if (logReady(log)) {
       try {
         const page = await httpText(`${state.baseUrl}/`);
         if (page.status === 200 && page.body.includes(brand.readyText)) {
@@ -344,7 +353,7 @@ function locatorExpression(mode, value) {
       return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
     };
     let el = null;
-    if (${JSON.stringify(mode)} === 'selector') el = document.querySelector(value);
+    if (${JSON.stringify(mode)} === 'selector') el = [...document.querySelectorAll(value)].find(visible);
     else {
       const nodes = [...document.querySelectorAll('a, button, [role="button"], summary, [data-menu-item]')];
       el = nodes.find((node) => visible(node) && (node.innerText || node.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim() === value);
@@ -409,7 +418,7 @@ async function commandFill(argv) {
   if (!selector) die('fill requires --selector');
   await withPage(async (cdp) => {
     const result = await evaluate(cdp, `(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
+      const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(node => node.checkVisibility({ visibilityProperty: true }));
       if (!el) return { ok: false };
       el.focus();
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -427,10 +436,11 @@ async function commandPress(argv) {
   const key = argv[0];
   if (!key) die('press requires a key such as Enter');
   await withPage(async (cdp) => {
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: key === 'Enter' ? 13 : 0 });
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: key === 'Enter' ? 13 : 0 });
-    const active = await evaluate(cdp, `document.activeElement && document.activeElement.dispatchEvent(new KeyboardEvent('keypress', { key: ${JSON.stringify(key)}, bubbles: true }))`);
-    console.log(JSON.stringify({ ok: true, key, dispatched: active }));
+    // Chrome needs a carriage return to emit the keypress React handles on Enter.
+    const event = { key, code: key, windowsVirtualKeyCode: key === 'Enter' ? 13 : 0 };
+    await cdp.send('Input.dispatchKeyEvent', { ...event, type: 'keyDown', text: key === 'Enter' ? '\r' : '' });
+    await cdp.send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
+    console.log(JSON.stringify({ ok: true, key }));
   });
 }
 
@@ -450,18 +460,22 @@ async function commandUrl() {
 async function commandWait(argv) {
   const expected = flag(argv, '--text');
   const timeoutMs = Number(flag(argv, '--timeout-ms') || 20000);
-  if (!expected) die('wait requires --text');
+  const selector = flag(argv, '--selector');
+  if (!expected && !selector) die('wait requires --text or --selector');
+  const condition = selector
+    ? `[...document.querySelectorAll(${JSON.stringify(selector)})].some(el =>
+        el.checkVisibility({ visibilityProperty: true }) && el.innerText.includes(${JSON.stringify(expected || '')}))`
+    : `document.body.innerText.includes(${JSON.stringify(expected)})`;
   await withPage(async (cdp) => {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      const text = await evaluate(cdp, 'document.body.innerText');
-      if (text.includes(expected)) {
-        console.log(JSON.stringify({ ok: true, text: expected }));
+      if (await evaluate(cdp, condition)) {
+        console.log(JSON.stringify({ ok: true, text: expected, selector }));
         return;
       }
       await sleep(400);
     }
-    die(`Timed out waiting for text: ${expected}`);
+    die(`Timed out waiting for ${selector || "page text"} ${expected || ""}`);
   });
 }
 

@@ -16,7 +16,7 @@ The CloudCanal homepage shows the product banner and opens the private-deploymen
 
 Preconditions:
 
-- `doctor` reports the CloudCanal SSR title `CloudCanal-企业级数据同步`.
+- `doctor` reports `brand: "clougence"` and `hasReadyText: true`. The expected title marker `CloudCanal-企业级数据同步` appears in the launch output.
 - No other site from this skill is running.
 
 - **Open home.** Run `node <skill dir>/scripts/site.mjs open /`. The page text contains `实时同步数据`.
@@ -26,5 +26,5 @@ Preconditions:
 ## Gotchas
 
 - The banner keyword beside the title rotates. Assert `实时同步数据`, not the rotating word.
-- The dialog requests the latest version from `http://localhost:8111`. The title still renders when that request fails. A visible title does not prove a package was downloaded.
+- In development, the dialog requests the latest version from `http://localhost:8111`. The title still renders when that request fails. A visible title does not prove a package was downloaded.
 - The desktop navbar is hidden below the `xl` breakpoint. The harness viewport is 1440×900.

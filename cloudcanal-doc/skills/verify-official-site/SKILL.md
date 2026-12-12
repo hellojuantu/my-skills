@@ -1,6 +1,6 @@
 ---
 name: verify-official-site
-description: Launch and drive the ClouGence official Docusaurus site (CloudCanal Chinese docs by default, also BladePipe and CloudDM) in a browser. Use when proving homepage, docs, search, connector, or pricing behavior against a local dev server.
+description: Launch and drive the ClouGence official Docusaurus site (CloudCanal Chinese docs by default, also BladePipe and CloudDM) in a browser. Use when proving homepage, docs, search, connector, or pricing behavior on a local server.
 ---
 
 # Verify the official site
@@ -13,7 +13,16 @@ Resolve [scripts/site.mjs](scripts/site.mjs) beside this skill. If this page was
 
 ## Launch
 
-Default brand is CloudCanal:
+For a full pass through the [feature map](features/README.md), build and serve CloudCanal Chinese from the current checkout. Run these commands before starting any dev server:
+
+```bash
+npm run build:clougence -- --locale zh
+node <skill dir>/scripts/site.mjs launch --built
+```
+
+This serves the local `build/` directory with the CloudCanal config. Rebuild after source changes. The search plugin returns no hits in development, even when a previous build exists.
+
+For development without indexed search, the default brand is CloudCanal:
 
 ```bash
 node <skill dir>/scripts/site.mjs launch
@@ -21,13 +30,13 @@ node <skill dir>/scripts/site.mjs launch
 
 That runs `npm run start:clougence -- --port <free port starting at 4173> --host 127.0.0.1 --no-open`. BladePipe is `launch --brand bladepipe`. CloudDM is `launch --brand clouddm`.
 
-Ready means the log contains `Docusaurus website is running at` and `compiled successfully`, and `GET /` returns 200 whose SSR title contains the brand marker (`CloudCanal-企业级数据同步`, `BladePipe`, or `CloudDM企业级数据管理工具`). The banner sentence is client-rendered and is not in that first HTML response. Launch waits up to 180 seconds. It refuses to start when a previous instance from this skill is still alive.
+For a build, wait for the serving log and the same homepage check below. For development, the log must contain `Docusaurus website is running at` and `compiled successfully`, and `GET /` returns 200 whose SSR title contains the brand marker (`CloudCanal-企业级数据同步`, `BladePipe`, or `CloudDM企业级数据管理工具`). The banner sentence is client-rendered and is not in that first HTML response. Launch waits up to 180 seconds. It refuses to start when a previous instance from this skill is still alive.
 
 Teardown is `node <skill dir>/scripts/site.mjs cleanup`. It signals the server and Chrome process groups recorded in `<skill dir>/.run/state.json`, then deletes that `.run` directory.
 
 ## Doctor
 
-Run this before driving whenever the server looks wrong:
+Run this before the first drive and after a failed drive:
 
 ```bash
 node <skill dir>/scripts/site.mjs doctor
@@ -44,21 +53,28 @@ node <skill dir>/scripts/site.mjs open /docs/intro/product_intro
 node <skill dir>/scripts/site.mjs hover --selector '[data-nav-key="resources"] [data-menu-item]'
 node <skill dir>/scripts/site.mjs click --text "文档"
 node <skill dir>/scripts/site.mjs click --selector 'a.menu__link'
-node <skill dir>/scripts/site.mjs fill --selector 'input[aria-label="Search"]' --value "Redis"
+node <skill dir>/scripts/site.mjs click --selector 'input[aria-label="Search"]'
+node <skill dir>/scripts/site.mjs wait --selector 'input[aria-label="Search"][role="combobox"]'
+node <skill dir>/scripts/site.mjs fill --selector 'input[aria-label="Search"]' --value "添加 Redis 数据源"
+node <skill dir>/scripts/site.mjs wait --selector '[role="option"]' --text "添加 Redis 数据源"
+node <skill dir>/scripts/site.mjs open /connector
+node <skill dir>/scripts/site.mjs fill --selector '.search-container input' --value Redis
 node <skill dir>/scripts/site.mjs press Enter
-node <skill dir>/scripts/site.mjs wait --text "添加 Redis 数据源"
+node <skill dir>/scripts/site.mjs wait --text "搜索： Redis"
 node <skill dir>/scripts/site.mjs text
 node <skill dir>/scripts/site.mjs url
 ```
 
-`click --text` matches the trimmed visible text or `aria-label` of a link, button, or input. `hover` dispatches `mouseover` on the selector so the Ant Design navbar dropdown opens. `fill` sets the input through the native value setter and dispatches `input`, which is what the React search and connector fields listen to.
+`click --text` matches normalized visible text (falling back to `aria-label`) on links, buttons, summaries and menu items. Use `--selector` for inputs and search suggestions. `hover` moves the pointer to the selected element so the Ant Design navbar dropdown opens. `fill` targets the first visible match and sets its value through the native value setter and dispatches `input`, which is what the React search and connector fields listen to.
+
+`wait --selector` waits for a visible match. Add `--text` to require the text inside that match. Use the [doc search recipe](features/doc-search.md) to check the suggestion and its destination.
 
 Stable handles:
 
 - Navbar keys: `[data-nav-key="product"]`, `[data-nav-key="solutions"]`, `[data-nav-key="customer-case"]`, `[data-nav-key="resources"]`.
 - CloudCanal labels: `产品`, `解决方案`, `用户案例`, `资源`, `文档`, `博客`, `定价`, `已支持的数据源`.
 - Docs sidebar categories: `数据链路`, `权限、配置与功能`, `Redis`. Doc link text `添加 Redis 数据源`.
-- Docs search field: `input[aria-label="Search"]`. It exists only on `/docs` and `/blog` routes.
+- Docs search field: `input[aria-label="Search"]`. Use a `/docs/` page. The CloudCanal navbar hides search on the homepage and blog.
 - Connector search field: `.search-container input`. Filter tag prefix is `搜索：`.
 - Homepage primary button text: `下载私有部署版`.
 - Community dialog title: `CloudCanal 免费社区版`.
@@ -75,7 +91,7 @@ node <skill dir>/scripts/site.mjs longshot /docs/bestPractice/redis_loop_data_sy
 
 `screenshot` is the current viewport. `longshot` writes the `.theme-doc-markdown` element, including images below the fold. Check the source PNGs with [docs-screenshots](../docs-screenshots/SKILL.md) as well. This command only checks that each image loads.
 
-A proof includes the action and the resulting state. Snapshot JSON records `url`, `title`, `h1`, and visible link text. The screenshot is the page after the action. For a content change, also record `text` output showing the sentence that must be on the page. Do not treat a dev-server log line alone as proof. Login and download flows call `http://localhost:8111`; a modal title can appear while that request fails. Do not claim a file was downloaded unless a new file exists on disk.
+A proof includes the action and the resulting state. Snapshot JSON records `url`, `title`, `h1`, and the first 80 nonempty link labels. The screenshot is the page after the action. For a content change, also record `text` output showing the sentence that must be on the page. Do not treat a dev-server log line alone as proof. In development, login and download flows call `http://localhost:8111`; a modal title can appear while that request fails. Do not claim a file was downloaded unless a new file exists on disk.
 
 ## Cleanup
 

@@ -20,8 +20,9 @@ Preconditions:
 - `doctor` is healthy.
 - The catalog includes a card named `Redis`.
 
+- **From home.** Run `node <skill dir>/scripts/site.mjs hover --selector '[data-nav-key="product"] [data-menu-item]'` then `node <skill dir>/scripts/site.mjs click --text "已支持的数据源"`. Check the URL ends in `/connector` and capture the catalog before using the direct URL.
 - **Open the catalog.** Run `node <skill dir>/scripts/site.mjs open /connector` and `node <skill dir>/scripts/site.mjs wait --text "支持 60+ 数据源"`. The `h1` is `支持 60+ 数据源`.
-- **Submit a filter.** Run `node <skill dir>/scripts/site.mjs fill --selector '.search-container input' --value "Redis"` and `node <skill dir>/scripts/site.mjs press Enter`. The page text contains `搜索： Redis` and `Redis`.
+- **Submit a filter.** Run `node <skill dir>/scripts/site.mjs fill --selector '.search-container input' --value "Redis"` and `node <skill dir>/scripts/site.mjs press Enter`. Wait for `搜索： Redis`, then run `node <skill dir>/scripts/site.mjs wait --selector 'a[href$="/connector/redis/"] h2' --text Redis`. In the snapshot, check that a link starts with the card title `Redis` and none starts with the card title `MySQL`. The filter label alone also contains the query.
 - **Proof.** Run `node <skill dir>/scripts/site.mjs snapshot --path artifacts/verify-official-site/connectors/page.json` and `node <skill dir>/scripts/site.mjs screenshot --path artifacts/verify-official-site/connectors/page.png`.
 
 ## Gotchas
