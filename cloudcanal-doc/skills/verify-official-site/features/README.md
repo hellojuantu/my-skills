@@ -4,7 +4,7 @@ This directory is the maintained source for verifying the local Docusaurus site.
 
 ## Baseline preconditions
 
-- Launch CloudCanal docs with `node <skill dir>/scripts/site.mjs launch`.
+- For all four features, run `npm run build:clougence -- --locale zh` and then `node <skill dir>/scripts/site.mjs launch --built`. The development server lacks the search index.
 - The default brand is `clougence` on `127.0.0.1` at a free port starting at 4173.
 - `node <skill dir>/scripts/site.mjs doctor` must report `httpStatus` 200, `hasReadyText` true, and `listenerIsOurs` true. `hasReadyText` checks the SSR title, not the client-rendered banner.
 - Never drive a dev server that was not started by this verification run.
