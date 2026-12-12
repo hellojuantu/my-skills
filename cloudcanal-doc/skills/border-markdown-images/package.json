@@ -1,0 +1,8 @@
+{
+  "name": "border-markdown-images",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "canvas": "^3.1.0"
+  }
+}

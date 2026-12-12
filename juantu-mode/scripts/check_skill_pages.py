@@ -24,6 +24,7 @@ OWNED = (
     "cloudcanal-dev-test",
     "cloudcanal-console-automation",
     "datasource-lab",
+    "cloudcanal-doc",
 )
 PUNCTUATION = re.compile(r"""[\u2000-\u206F\u2E00-\u2E7F\\'!"#$%&()*+,./:;<=>?@\[\]^`{|}~]""")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -57,7 +58,8 @@ def markdown_files(root):
     path = Path(root)
     if path.is_file():
         return [path] if path.suffix == ".md" else []
-    return sorted(item for item in path.rglob("*.md") if item.is_file())
+    skip = {"node_modules", ".cache", ".run"}
+    return sorted(item for item in path.rglob("*.md") if item.is_file() and skip.isdisjoint(item.parts))
 
 
 def owned_files(repo):
