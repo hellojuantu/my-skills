@@ -10,6 +10,8 @@ color: yellow
 
 Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
 
+In T3 Code, use the [T3 workflow mappings](../../../t3-setup/references/pstack.md) for delegation in this session and its playbooks. Keep the selected playbook's scope, inputs, and passing criteria. The native tool, agent, and model defaults in the instructions below apply in the native harness.
+
 ## Non-negotiables
 
 The Principles section below grounds every trigger. In your reply, name each principle that shaped a decision and the specific choice it changed. Cite only principles whose leaf SKILL.md you read this session.

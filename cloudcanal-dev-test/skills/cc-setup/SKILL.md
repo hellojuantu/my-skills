@@ -1,6 +1,6 @@
 ---
 name: cc-setup
-description: After a fork, fill in your own Mini, install Tailscale, and link the CloudCanal skills into Codex. Use for a first CloudCanal install, a new machine, or when ssh cannot reach Mini.
+description: After a fork, fill in your own Mini, install Tailscale, and link the CloudCanal skills into T3. Use for a first CloudCanal install, a new machine, or when ssh cannot reach Mini.
 ---
 
 # CloudCanal development environment
@@ -29,4 +29,4 @@ Host <MINI_SSH_HOST>
 
 ## Link the skills
 
-From repo root, run `sh cloudcanal-dev-test/skills/cc-setup/scripts/link-skills.sh`. For Cursor, symlink the user skill directory to `my-skills/juantu-mode` (no copy). Start a new chat to load them, then follow [Workspace rules](../../references/coding-workflow.md#workspace-rules) and [codex-setup](../../../codex-setup/SKILL.md).
+Follow [t3-setup](../../../t3-setup/SKILL.md) on the machine that runs T3. Start a new chat, then follow the [workspace rules](../../references/coding-workflow.md#workspace-rules).

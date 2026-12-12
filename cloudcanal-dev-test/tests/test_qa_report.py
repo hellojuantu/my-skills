@@ -62,6 +62,27 @@ class QaReportCheck(unittest.TestCase):
         result = self.check(REPORT, "--version", "6.7.0.1")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_rejects_an_unshareable_evidence_link(self):
+        for link in (
+            "[回执](evidence/job.json)",
+            "[截图](</tmp/QA Files/test.png>)",
+            r"[截图](C:\QA\readback.png)",
+            "[原记录](t3-thread://v2/private)",
+            "[回执]: ../结果.md",
+        ):
+            with self.subTest(link=link):
+                result = self.check(REPORT + "\n" + link + "\n")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("local link", result.stderr)
+
+    def test_accepts_native_redis_readback_and_self_contained_examples(self):
+        steps = "在 Redis 目标执行 MGET qa:a qa:b。期望依次返回 A、B。"
+        report = REPORT.replace("准备源表并 INSERT 一行。建全量加增量任务。执行 SELECT id FROM t。期望目标行数与源端一致。", steps)
+        report += "\n[本文测试](#测试) · [官方产品文档](https://www.clougence.com/docs/)\n"
+        report += "\n    ```redis\n    SET qa:text \"[sample](example.txt)\"\n    ```\n"
+        result = self.check(report)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_accepts_unversioned_report_when_version_was_not_supplied(self):
         result = self.check(REPORT.replace("[6.7.0.1]", "", 1))
         self.assertEqual(result.returncode, 0, result.stderr)

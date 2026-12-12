@@ -124,7 +124,7 @@ async function sessions({ page, origin, api, report, shot }) {
     await page.locator('[data-chat-message-id="' + id + '-ai-' + id + '-39"]').waitFor({ state: 'attached' });
     assert.equal(await button.getAttribute('aria-current'), 'page');
     await editor.waitFor();
-    assert.equal((await editor.innerText()).trim(), previous);
+    assert.equal(await editor.textContent(), previous);
     if (!previous) await editor.fill('Draft ' + letter);
     await shot((previous ? 'restored-' : 'typed-') + letter);
   }
@@ -156,7 +156,7 @@ async function ideas({ page, origin, api, report, shot }) {
   await editor.filter({ hasText: idea.prompt.trim().slice(0, 24) }).waitFor();
   const draft = await editor.evaluate((el) => Array.from(el.children, (p) => p.textContent).join('\n'));
   assert.ok(draft.startsWith(idea.prompt.trim()), 'Incomplete idea prompt');
-  assert.ok(draft.includes('12/preview.html'), 'Missing reference to the selected idea');
+  assert.ok(draft.includes(origin + '/idea-assets/12/preview.html'), 'Missing reference to the selected idea');
   assert.equal(api.state.requests.filter((req) => req.path === 'chat/stream').length, 0);
   await shot('03-prefilled');
   report.draft = { ideaId: idea.id, title: idea.title, characters: draft.length, sent: false };

@@ -17,4 +17,4 @@ Run `~/.codex/skills/verify-reakh/verify.mjs resume`. The fixture pauses between
 
 ## Gotchas
 
-Reload during generation to exercise stream recovery. A reload after completion reads the saved history. The Web repository tests the 30-retry limit for repeated short connections and the counter reset after a full minute in `tests/useStreamChat.test.mjs`.
+Reload during generation to exercise stream recovery. A reload after completion reads the saved history. The Web repository tests the limit of 30 consecutive failed attempts and the counter reset when a resume connection opens in `tests/useStreamChat.test.mjs`.

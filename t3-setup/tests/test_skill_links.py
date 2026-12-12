@@ -1,0 +1,112 @@
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+
+SETUP = Path(__file__).resolve().parents[1]
+
+
+class LinkSkillsTest(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.checkout = self.root / "my skills"
+        self.user_home = self.root / "user"
+        self.install = self.user_home / ".codex/skills"
+        self.install.mkdir(parents=True)
+        self.dest = self.install / "pstack"
+        self.legacy = self.checkout / ".codex/skills/pstack"
+        for skill in ("pstack", "cloudcanal-dev-test", "datasource-lab", "cloudcanal-console-automation", "juantu-mode", "java-format"):
+            entry = self.checkout / skill
+            entry.mkdir(parents=True)
+            if skill != "pstack":
+                (entry / "SKILL.md").write_text(f"---\nname: {skill}\ndescription: Test skill\n---\n")
+        self.cli = self.checkout / "t3-setup/scripts/skills.py"
+        self.cli.parent.mkdir(parents=True)
+        shutil.copy(SETUP / "scripts/skills.py", self.cli)
+
+    def run_installer(self):
+        return subprocess.run(
+            [sys.executable, str(self.cli), "install", "t3", "--user-home", str(self.user_home)],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_migrates_absolute_and_relative_dangling_legacy_links(self):
+        for target in (self.legacy, os.path.relpath(self.legacy, self.install)):
+            with self.subTest(target=target):
+                self.dest.unlink(missing_ok=True)
+                self.dest.symlink_to(target)
+                result = self.run_installer()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.dest.resolve(strict=True), self.checkout / "pstack")
+
+    def test_migrates_dangling_legacy_target_written_relative_to_checkout_parent(self):
+        self.dest.symlink_to(Path(self.checkout.name) / ".codex/skills/pstack")
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.dest.resolve(strict=True), self.checkout / "pstack")
+
+    def test_preserves_dangling_link_into_a_different_existing_checkout(self):
+        other_checkout = self.install / self.checkout.name
+        (other_checkout / "pstack").mkdir(parents=True)
+        target = Path(self.checkout.name) / ".codex/skills/pstack"
+        self.dest.symlink_to(target)
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(os.readlink(self.dest), str(target))
+
+    def test_preserves_unrelated_links(self):
+        external = self.root / "another checkout"
+        external.mkdir()
+        intermediate = self.checkout / "forward"
+        intermediate.symlink_to(external, target_is_directory=True)
+        for target in (
+            external / ".codex/skills/pstack",
+            self.legacy.with_name("datasource-lab"),
+            self.checkout / "other/pstack",
+            intermediate / "pstack",
+        ):
+            with self.subTest(target=target):
+                self.dest.unlink(missing_ok=True)
+                self.dest.symlink_to(target)
+                result = self.run_installer()
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(str(self.dest), result.stderr)
+                self.assertEqual(os.readlink(self.dest), str(target))
+
+        (self.checkout / ".codex").symlink_to(external, target_is_directory=True)
+        self.dest.unlink()
+        self.dest.symlink_to(self.legacy)
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(os.readlink(self.dest), str(self.legacy))
+
+    def test_adds_shared_skills_to_an_existing_partial_installation(self):
+        for name in ("pstack", "cloudcanal-dev-test", "datasource-lab", "cloudcanal-console-automation"):
+            (self.install / name).symlink_to(self.checkout / name)
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.install / "juantu-mode").resolve(strict=True), self.checkout / "juantu-mode")
+        self.assertEqual((self.install / "java-format").resolve(strict=True), self.checkout / "java-format")
+        self.assertEqual((self.user_home / ".config/muse/skills/java-format").resolve(strict=True),
+                         self.checkout / "java-format")
+
+    def test_preserves_current_relative_link_and_existing_directory(self):
+        target = os.path.relpath(self.checkout / "pstack", self.install)
+        self.dest.symlink_to(target)
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(os.readlink(self.dest), target)
+        self.dest.unlink()
+        self.dest.mkdir()
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(str(self.dest), result.stderr)
+        self.assertFalse(self.dest.is_symlink())
+        self.assertTrue(self.dest.is_dir())

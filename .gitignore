@@ -13,4 +13,7 @@ tmp/
 output/
 .playwright-cli/
 cloudcanal-dev-test/skills/cc-setup/mini.env
+cloudcanal-doc/skills/verify-official-site/.run/
+node_modules/
+cloudcanal-doc/skills/docs-screenshots/.cache/
 

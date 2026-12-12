@@ -60,12 +60,7 @@ def main(argv=None):
         if args.push:
             if command('git', 'status', '--porcelain'):
                 raise ValueError('Commit or remove working-tree changes before make push.')
-            # Use gh's existing login without changing credential configuration.
-            subprocess.run([
-                'git', '-c', 'credential.helper=', '-c',
-                'credential.helper=!gh auth git-credential', 'push', 'origin',
-                f'{sha}:refs/heads/{branch}',
-            ], check=True)
+            subprocess.run(['git', 'push', 'origin', f'{sha}:refs/heads/{branch}'], check=True)
         return wait_for_checks(repo, branch, sha, args.timeout, args.interval)
     except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
         print(f'Push verification failed: {error}', file=sys.stderr)

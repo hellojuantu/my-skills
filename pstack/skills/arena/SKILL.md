@@ -8,6 +8,8 @@ disable-model-invocation: true
 
 Open a todolist with one entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
 
+In T3 Code, follow [T3 Arena](../../../t3-setup/references/pstack.md#arena-and-interrogate) for model selection in Phase A step 3, dispatch in Phase B, and judge selection and dispatch in Phase C. Use the same candidate brief, rubric, and output requirements.
+
 ## Phase A: Frame
 
 Every candidate gets the same prompt, so the prompt is the contract.

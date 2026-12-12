@@ -10,11 +10,21 @@ from urllib.parse import unquote
 OWNED = (
     "AGENTS.md",
     "README.md",
-    "codex-setup",
+    "t3-setup",
+    "pstack/skills/poteto-mode/SKILL.md",
+    "pstack/skills/setup-pstack/SKILL.md",
+    "pstack/skills/poteto-help/SKILL.md",
+    "pstack/skills/arena/SKILL.md",
+    "pstack/skills/swarm/SKILL.md",
+    "pstack/skills/interrogate/SKILL.md",
+    "pstack/skills/no-comments/SKILL.md",
+    "pstack/skills/how/SKILL.md",
+    "java-format",
     "juantu-mode",
     "cloudcanal-dev-test",
     "cloudcanal-console-automation",
     "datasource-lab",
+    "cloudcanal-doc",
     "verify-reakh",
     "verify-reakh-console",
 )
@@ -50,7 +60,8 @@ def markdown_files(root):
     path = Path(root)
     if path.is_file():
         return [path] if path.suffix == ".md" else []
-    return sorted(item for item in path.rglob("*.md") if item.is_file())
+    skip = {"node_modules", ".cache", ".run"}
+    return sorted(item for item in path.rglob("*.md") if item.is_file() and skip.isdisjoint(item.parts))
 
 
 def owned_files(repo):

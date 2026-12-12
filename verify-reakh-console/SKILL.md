@@ -7,7 +7,7 @@ description: Verify ReAkh Console over HTTP with Flyway and MySQL after changes 
 
 ## Launch
 
-Run from the root of the `reakh-console/` checkout. Use Python 3.9 or later, JDK 17, a running Docker engine, and the Gradle dependencies for the current checkout. The payment check also needs the sibling `../clougence-pay/` checkout. The first run needs access to the `mysql:8.0` image and the project dependencies. Set `JAVA_HOME` to select a JDK. Set `VERIFY_GRADLE_OFFLINE=1` if the dependencies are already cached.
+Run from the root of the `reakh-console/` checkout. Check that this checkout contains `docs/test/verify_reakh_console/verify.py` before you start. Use Python 3.9 or later, JDK 17, a running Docker engine, and the Gradle dependencies for the current checkout. The payment check also needs the sibling `../clougence-pay/` checkout. The first run needs access to the `mysql:8.0` image and the project dependencies. Set `JAVA_HOME` to select a JDK. Set `VERIFY_GRADLE_OFFLINE=1` if the dependencies are already cached.
 
 ```sh
 docs/test/verify_reakh_console/verify.py all

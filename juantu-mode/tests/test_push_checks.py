@@ -70,7 +70,7 @@ class PushChecks(unittest.TestCase):
                     push.assert_not_called()
                     wait.assert_not_called()
                 else:
-                    self.assertEqual('abc:refs/heads/topic', push.call_args.args[0][-1])
+                    push.assert_called_once_with(['git', 'push', 'origin', 'abc:refs/heads/topic'], check=True)
                     self.assertEqual(('o/r', 'topic', 'abc'), wait.call_args.args[:3])
 
     def test_api_failure_cannot_report_success(self):

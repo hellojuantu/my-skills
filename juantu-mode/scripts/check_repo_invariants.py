@@ -5,7 +5,6 @@ import json
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 
@@ -13,7 +12,6 @@ SECRET_NAMES = re.compile(r"(^|/)(mini\.env|[^/]*\.(pem|key|jks|p12|keytab)|[^/]
 LOCAL_HOME = re.compile(r"/Users/[A-Za-z][\w.-]*/")
 PSTACK_VERSION = re.compile(r"\bpstack\s+v?(\d+\.\d+\.\d+)", re.I)
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.S)
-AGENT_KEYS = ("name", "description", "model", "model_reasoning_effort", "developer_instructions")
 
 
 def tracked(repo):
@@ -95,25 +93,6 @@ def skill_problems(repo, files):
     return problems
 
 
-def agent_problems(repo, files):
-    problems = []
-    for path in files:
-        relative = path.relative_to(repo).as_posix()
-        if not relative.startswith("codex-setup/codex-agents/") or path.suffix != ".toml":
-            continue
-
-        try:
-            agent = tomllib.loads(path.read_text(encoding="utf-8"))
-        except tomllib.TOMLDecodeError as error:
-            problems.append(f"{relative}: Invalid TOML ({error}).")
-            continue
-
-        missing = [key for key in AGENT_KEYS if not isinstance(agent.get(key), str) or not agent[key].strip()]
-        if missing:
-            problems.append(f"{relative}: Missing {', '.join(missing)}.")
-    return problems
-
-
 def version_problems(repo, files):
     manifest = repo / "pstack" / "plugin.json"
     if not manifest.is_file():
@@ -138,7 +117,6 @@ def check(repo):
     return (
         secret_problems(repo, files)
         + skill_problems(repo, files)
-        + agent_problems(repo, files)
         + version_problems(repo, files)
     )
 
