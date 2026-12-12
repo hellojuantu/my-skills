@@ -4,22 +4,6 @@
 
 I build skills that help coding agents review Java changes, test data replication, and verify what happens in the browser. Each skill explains what to check and what evidence to bring back.
 
-## Can two replication paths agree and both be wrong?
-
-Yes. In Los Angeles on November 1, 2026, **1:30 AM happens twice** as the clocks fall back. In this [regression test](cloudcanal-dev-test/tests/test_phase_readback.py), a full load and change data capture (CDC) both write the second occurrence instead of the first.
-
-| Source (UTC) | Full load (UTC) | CDC (UTC) | Result |
-| --- | --- | --- | --- |
-| 08:30 | 09:30 | 09:30 | Both agree. Both are an hour late. |
-
-Run the check from the repository root with Python 3.12. It uses local fixtures and needs no database.
-
-```sh
-python3.12 cloudcanal-dev-test/tests/test_phase_readback.py -v
-```
-
-Look for `test_same_result_and_correct_are_distinct`. It passes when the [checker](cloudcanal-dev-test/scripts/check_console_jobs.py) accepts the agreement between the two paths and rejects the result against the source.
-
 ## Explore the skills
 
 | Task | Entry point |
