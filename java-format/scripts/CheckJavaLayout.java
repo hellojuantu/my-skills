@@ -25,11 +25,13 @@ import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
 import com.sun.source.tree.AnnotationTree;
+import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.DoWhileLoopTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionStatementTree;
@@ -50,6 +52,7 @@ import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.tree.WhileLoopTree;
@@ -236,6 +239,82 @@ class CheckJavaLayout {
         }
     }
 
+    private static class ArgumentMath {
+
+        private static final Set<Tree.Kind> NUMERIC_OPERATORS = Set.of(Tree.Kind.MULTIPLY, Tree.Kind.DIVIDE, Tree.Kind.REMAINDER, Tree.Kind.MINUS);
+
+        private final Set<String>           strings;
+
+        private int                         operations;
+
+        private boolean                     numeric;
+
+        private boolean                     text;
+
+        private ArgumentMath(Set<String> strings) {
+            this.strings = strings;
+        }
+
+        private void inspect(ExpressionTree expression) {
+            if (expression instanceof ParenthesizedTree parentheses) {
+                inspect(parentheses.getExpression());
+            } else if (expression instanceof TypeCastTree cast) {
+                inspect(cast.getExpression());
+            } else if (expression instanceof UnaryTree unary && (unary.getKind() == Tree.Kind.UNARY_MINUS || unary.getKind() == Tree.Kind.UNARY_PLUS)) {
+                inspect(unary.getExpression());
+            } else if (expression instanceof MethodInvocationTree) {
+                operations++;
+            } else if (expression instanceof IdentifierTree identifier) {
+                text |= strings.contains(identifier.getName().toString());
+            } else if (expression.getKind() == Tree.Kind.STRING_LITERAL) {
+                text = true;
+            } else if (expression instanceof BinaryTree binary) {
+                if (NUMERIC_OPERATORS.contains(binary.getKind())) {
+                    numeric = true;
+                } else if (binary.getKind() != Tree.Kind.PLUS) {
+                    return;
+                }
+
+                operations++;
+                inspect(binary.getLeftOperand());
+                inspect(binary.getRightOperand());
+            }
+        }
+
+        private static int cost(ExpressionTree argument, Set<String> strings) {
+            ArgumentMath math = new ArgumentMath(strings);
+            math.inspect(argument);
+            if (!math.numeric || math.text) {
+                return 0;
+            }
+
+            return math.operations;
+        }
+    }
+
+    private static boolean complexChoice(ConditionalExpressionTree choice) {
+        class Branches extends TreeScanner<Void, Void> {
+            boolean found;
+
+            @Override
+            public Void scan(Tree node, Void unused) {
+                if (node == null || found || node instanceof LambdaExpressionTree || node instanceof ClassTree) {
+                    return null;
+                }
+
+                switch (node.getKind()) {
+                    case CONDITIONAL_EXPRESSION, CONDITIONAL_AND, CONDITIONAL_OR -> found = true;
+                    default -> super.scan(node, unused);
+                }
+                return null;
+            }
+        }
+
+        Branches branches = new Branches();
+        choice.accept(branches, null);
+        return branches.found;
+    }
+
     private static boolean isMainMethod(MethodTree method) {
         Set<Modifier> flags = method.getModifiers().getFlags();
         return method.getName().contentEquals("main") && flags.contains(Modifier.PUBLIC) && flags.contains(Modifier.STATIC) && method.getReturnType() != null
@@ -247,7 +326,6 @@ class CheckJavaLayout {
         String sourceFile = Path.of(unit.getSourceFile().toUri()).getFileName().toString();
         String source = unit.getSourceFile().getCharContent(true).toString();
         reportImports(unit, positions, sourceFile, source);
-        reportAlwaysInverted(unit, positions, sourceFile);
 
         String packageName = unit.getPackageName() == null ? "" : unit.getPackageName().toString();
         boolean cloudCanalWorker = packageName.startsWith("com.clougence.cloudcanal.") && (packageName + ".").contains(".worker.");
@@ -260,7 +338,13 @@ class CheckJavaLayout {
 
         new TreeScanner<Void, Void>() {
 
+            private Map<String, MethodTree> localMethods = Map.of();
+
             private final Deque<String> caughtNames    = new ArrayDeque<>();
+
+            private Set<String>         strings        = new HashSet<>();
+
+            private MethodTree          currentMethod;
 
             private boolean             inMainMethod   = false;
 
@@ -276,14 +360,31 @@ class CheckJavaLayout {
 
                 boolean prevMain = inMainMethod;
                 boolean prevStart = inTaskStart;
+                MethodTree previousMethod = currentMethod;
+                Set<String> enclosingStrings = strings;
+                strings = new HashSet<>();
+                currentMethod = method;
                 inMainMethod = isMainMethod(method);
                 inTaskStart = cloudCanalWorker && "start".contentEquals(method.getName()) && method.getParameters().isEmpty();
                 try {
                     return super.visitMethod(method, unused);
                 } finally {
+                    strings = enclosingStrings;
+                    currentMethod = previousMethod;
                     inMainMethod = prevMain;
                     inTaskStart = prevStart;
                 }
+            }
+
+            @Override
+            public Void visitConditionalExpression(ConditionalExpressionTree choice, Void unused) {
+                long start = positions.getStartPosition(unit, choice);
+                long end = positions.getEndPosition(unit, choice);
+                if (start >= 0 && end > start && (line(start) != line(end - 1) || complexChoice(choice))) {
+                    reportSingle("complex-ternary", choice, "Keep a simple choice on one line. Name a compound condition or use an if statement.");
+                }
+
+                return super.visitConditionalExpression(choice, unused);
             }
 
             @Override
@@ -355,12 +456,12 @@ class CheckJavaLayout {
             @Override
             public Void visitCatch(CatchTree tree, Void unused) {
                 List<? extends StatementTree> statements = tree.getBlock().getStatements();
-                if (statements.isEmpty()) {
+                if (statements.stream().allMatch(statement -> statement.getKind() == Tree.Kind.EMPTY_STATEMENT)) {
                     long start = positions.getStartPosition(unit, tree.getBlock());
                     long end = positions.getEndPosition(unit, tree.getBlock());
                     if (start >= 0 && end > start) {
                         String body = source.substring((int) start, (int) end);
-                        if (!body.contains("//") && !body.contains("/*")) {
+                        if (body.codePoints().noneMatch(Character::isLetterOrDigit)) {
                             reportSingle("empty-catch", tree, null);
                         }
                     }
@@ -384,6 +485,10 @@ class CheckJavaLayout {
             @Override
             public Void visitVariable(VariableTree variable, Void unused) {
                 rejectResolveName("variable", variable.getName(), variable);
+                if (variable.getType() != null && Set.of("String", "java.lang.String").contains(variable.getType().toString())) {
+                    strings.add(variable.getName().toString());
+                }
+
                 if (!inLambdaParams && variable.getType() == null) {
                     long start = positions.getStartPosition(unit, variable);
                     long end = positions.getEndPosition(unit, variable);
@@ -406,7 +511,15 @@ class CheckJavaLayout {
             }
 
             @Override
+            public Void visitNewClass(NewClassTree creation, Void unused) {
+                checkArguments(creation.getIdentifier(), creation.getArguments());
+                return super.visitNewClass(creation, unused);
+            }
+
+            @Override
             public Void visitMethodInvocation(MethodInvocationTree invocation, Void unused) {
+                checkArguments(invocation.getMethodSelect(), invocation.getArguments());
+                checkBooleanFlags(invocation);
                 if (!inMainMethod && invocation.getMethodSelect() instanceof MemberSelectTree select) {
                     String methodName = select.getIdentifier().toString();
                     String receiver = select.getExpression().toString();
@@ -426,6 +539,120 @@ class CheckJavaLayout {
                 }
 
                 return super.visitMethodInvocation(invocation, unused);
+            }
+
+            private void checkBooleanFlags(MethodInvocationTree call) {
+                ExpressionTree target = call.getMethodSelect();
+                String name;
+                if (target instanceof IdentifierTree id) {
+                    name = id.getName().toString();
+                } else if (target instanceof MemberSelectTree member && member.getExpression() instanceof IdentifierTree id && id.getName().contentEquals("this")) {
+                    name = member.getIdentifier().toString();
+                } else {
+                    return;
+                }
+
+                List<? extends ExpressionTree> arguments = call.getArguments();
+                MethodTree method = localMethods.get(name);
+                if (method == null || method.getParameters().size() != arguments.size()) {
+                    return;
+                }
+
+                List<String> flags = new ArrayList<>();
+                for (int index = 0; index < arguments.size(); index++) {
+                    VariableTree parameter = method.getParameters().get(index);
+                    if (underlyingValue(arguments.get(index)).getKind() == Tree.Kind.BOOLEAN_LITERAL && "boolean".equals(parameter.getType().toString())) {
+                        flags.add(parameter.getName().toString());
+                    }
+                }
+
+                if (flags.size() > 1) {
+                    reportSingle("boolean-flags", call, "Name the boolean arguments for " + String.join(", ", flags) + " before calling " + name + "().");
+                }
+            }
+
+            private void checkArguments(Tree callee, List<? extends ExpressionTree> arguments) {
+                List<ExpressionTree> calculations = new ArrayList<>();
+                boolean longCalculation = false;
+                for (ExpressionTree argument : arguments) {
+                    int cost = ArgumentMath.cost(argument, strings);
+                    if (cost >= 3) {
+                        calculations.add(argument);
+                        longCalculation |= cost >= 4;
+                    }
+                }
+
+                if (longCalculation || calculations.size() > 1) {
+                    long lastLine = -1;
+                    for (ExpressionTree argument : calculations) {
+                        long start = positions.getStartPosition(unit, argument);
+                        if (start >= 0 && line(start) != lastLine) {
+                            reportSingle("complex-argument", argument, "Name complex calculations in local variables before passing them as arguments.");
+                            lastLine = line(start);
+                        }
+                    }
+                }
+
+                if (arguments.size() >= 3) {
+                    checkArgumentLines(callee, arguments);
+                }
+            }
+
+            private void checkArgumentLines(Tree callee, List<? extends ExpressionTree> arguments) {
+                ExpressionTree first = arguments.get(0);
+                int opening = (int) positions.getEndPosition(unit, callee);
+                int start = (int) positions.getStartPosition(unit, first);
+                if (opening < 0 || start <= opening || source.substring(opening, start).strip().equals("( //")) {
+                    return;
+                }
+
+                int from = 0;
+                for (int i = 0; i <= arguments.size(); i++) {
+                    if (i == arguments.size() || isMultilineCallback(arguments.get(i))) {
+                        if (i - from >= 3) {
+                            checkArgumentGroup(arguments.subList(from, i));
+                        }
+
+                        from = i + 1;
+                    }
+                }
+            }
+
+            private void checkArgumentGroup(List<? extends ExpressionTree> arguments) {
+                boolean inline = false;
+                boolean wrapped = false;
+                ExpressionTree previous = arguments.get(0);
+                for (int i = 1; i < arguments.size(); i++) {
+                    ExpressionTree current = arguments.get(i);
+                    long end = positions.getEndPosition(unit, previous);
+                    long next = positions.getStartPosition(unit, current);
+                    if (end <= 0 || next < end) {
+                        return;
+                    }
+
+                    if (line(end - 1) == line(next)) {
+                        inline = true;
+                    } else {
+                        wrapped = true;
+                    }
+
+                    previous = current;
+                }
+
+                if (inline && wrapped) {
+                    reportSpan("mixed-arguments", arguments.get(0), previous, "Keep arguments together or put one argument per line.");
+                }
+            }
+
+            private boolean isMultilineCallback(ExpressionTree argument) {
+                boolean callback = argument instanceof LambdaExpressionTree || (argument instanceof NewClassTree creation && creation.getClassBody() != null);
+                if (!callback) {
+                    return false;
+                }
+
+                long start = positions.getStartPosition(unit, argument);
+                long end = positions.getEndPosition(unit, argument);
+                return start >= 0 && end > start && line(start) != line(end - 1);
             }
 
             private boolean readsUserDir(MethodInvocationTree invocation) {
@@ -453,14 +680,60 @@ class CheckJavaLayout {
                     return false;
                 }
 
-                if (caught == null) {
-                    return messageOf(arguments.get(arguments.size() - 1), null);
+                if (caught != null) {
+                    return arguments.stream().noneMatch(argument -> mentions(argument, caught)) || formatsWithoutCause(arguments, caught);
                 }
 
-                boolean passed = arguments.stream().anyMatch(argument -> argument instanceof IdentifierTree id && id.getName().contentEquals(caught));
-                boolean referenced = arguments.stream().anyMatch(argument -> mentions(argument, caught));
-                boolean messageOnly = arguments.stream().anyMatch(argument -> messageOf(argument, caught));
-                return !passed && (!referenced || messageOnly);
+                return currentMethod != null && currentMethod.getParameters().stream()
+                    .filter(parameter -> isThrowableType(parameter.getType()))
+                    .anyMatch(parameter -> formatsWithoutCause(arguments, parameter.getName().toString()));
+            }
+
+            private boolean formatsWithoutCause(List<? extends ExpressionTree> arguments, String name) {
+                ExpressionTree last = underlyingValue(arguments.get(arguments.size() - 1));
+                if (preservesCause(last, name)) {
+                    return false;
+                }
+
+                return arguments.stream().anyMatch(argument -> formatsVariable(argument, name) || messageOf(argument, name));
+            }
+
+            private boolean isThrowableType(Tree type) {
+                String name = type.toString();
+                return name.endsWith("Exception") || name.endsWith("Error") || name.endsWith("Throwable");
+            }
+
+            private boolean preservesCause(ExpressionTree last, String name) {
+                if (last instanceof NewClassTree wrapper && isThrowableType(wrapper.getIdentifier())) {
+                    return wrapper.getArguments().stream().anyMatch(argument -> isVariable(argument, name));
+                }
+
+                return isVariable(last, name);
+            }
+
+            private ExpressionTree underlyingValue(ExpressionTree expression) {
+                if (expression instanceof ParenthesizedTree group) {
+                    return underlyingValue(group.getExpression());
+                }
+
+                if (expression instanceof TypeCastTree cast) {
+                    return underlyingValue(cast.getExpression());
+                }
+
+                return expression;
+            }
+
+            private boolean isVariable(ExpressionTree expression, String name) {
+                return underlyingValue(expression) instanceof IdentifierTree id && id.getName().contentEquals(name);
+            }
+
+            private boolean formatsVariable(ExpressionTree expression, String name) {
+                expression = underlyingValue(expression);
+                if (expression instanceof BinaryTree binary && binary.getKind() == Tree.Kind.PLUS) {
+                    return formatsVariable(binary.getLeftOperand(), name) || formatsVariable(binary.getRightOperand(), name);
+                }
+
+                return isVariable(expression, name);
             }
 
             private boolean mentions(Tree tree, String name) {
@@ -483,7 +756,7 @@ class CheckJavaLayout {
                     @Override
                     public Void visitMethodInvocation(MethodInvocationTree call, Void ignored) {
                         if (call.getMethodSelect() instanceof MemberSelectTree select && MESSAGE_METHODS.contains(select.getIdentifier().toString())
-                            && (name == null ? !select.getIdentifier().contentEquals("toString") : mentions(select.getExpression(), name))) {
+                            && mentions(select.getExpression(), name)) {
                             found[0] = true;
                         }
 
@@ -613,7 +886,21 @@ class CheckJavaLayout {
                     previous = member;
                 }
 
-                return super.visitClass(tree, unused);
+                Map<String, MethodTree> enclosing = localMethods;
+                localMethods = new HashMap<>();
+                for (Tree member : tree.getMembers()) {
+                    if (member instanceof MethodTree method && method.getReturnType() != null) {
+                        String name = method.getName().toString();
+                        localMethods.put(name, localMethods.containsKey(name) ? null : method);
+                    }
+                }
+
+                try {
+                    reportAlwaysInverted(unit, positions, sourceFile, tree, localMethods);
+                    return super.visitClass(tree, unused);
+                } finally {
+                    localMethods = enclosing;
+                }
             }
 
             private boolean isIfBlock(Tree tree) {
@@ -763,34 +1050,15 @@ class CheckJavaLayout {
     }
 
     /** IDEA: every call of this private boolean method is written as !method(). */
-    private static void reportAlwaysInverted(CompilationUnitTree unit, SourcePositions positions, String sourceFile) {
+    private static void reportAlwaysInverted(CompilationUnitTree unit, SourcePositions positions, String sourceFile, ClassTree owner,
+                                             Map<String, MethodTree> localMethods) {
         Map<String, MethodTree> methods = new HashMap<>();
-        Set<String> ambiguous = new HashSet<>();
-        Set<String> classNames = new HashSet<>();
-        new TreeScanner<Void, Void>() {
-
-            @Override
-            public Void visitClass(ClassTree tree, Void unused) {
-                if (tree.getSimpleName() != null && !tree.getSimpleName().isEmpty()) {
-                    classNames.add(tree.getSimpleName().toString());
-                }
-
-                return super.visitClass(tree, unused);
+        for (MethodTree method : localMethods.values()) {
+            if (method != null && method.getModifiers().getFlags().contains(Modifier.PRIVATE) && "boolean".equals(method.getReturnType().toString())) {
+                methods.put(method.getName() + "#" + method.getParameters().size(), method);
             }
+        }
 
-            @Override
-            public Void visitMethod(MethodTree method, Void unused) {
-                if (method.getReturnType() != null && "boolean".equals(method.getReturnType().toString()) && method.getModifiers().getFlags().contains(Modifier.PRIVATE)) {
-                    String key = method.getName() + "#" + method.getParameters().size();
-                    if (methods.putIfAbsent(key, method) != null) {
-                        ambiguous.add(key);
-                    }
-                }
-
-                return super.visitMethod(method, unused);
-            }
-        }.scan(unit, null);
-        methods.keySet().removeAll(ambiguous);
         if (methods.isEmpty()) {
             return;
         }
@@ -801,12 +1069,29 @@ class CheckJavaLayout {
         Set<String> blocked = new HashSet<>();
         new TreeScanner<Void, Void>() {
 
+            private boolean nested;
+
+            @Override
+            public Void visitClass(ClassTree tree, Void unused) {
+                boolean previous = nested;
+                nested = true;
+                try {
+                    return super.visitClass(tree, unused);
+                } finally {
+                    nested = previous;
+                }
+            }
+
             @Override
             public Void visitUnary(UnaryTree unary, Void unused) {
                 if (unary.getKind() == Tree.Kind.LOGICAL_COMPLEMENT) {
                     ExpressionTree expression = unary.getExpression();
                     while (expression instanceof ParenthesizedTree parenthesized) {
                         expression = parenthesized.getExpression();
+                    }
+
+                    if (expression instanceof UnaryTree nested && nested.getKind() == Tree.Kind.LOGICAL_COMPLEMENT) {
+                        return scan(nested.getExpression(), unused);
                     }
 
                     if (expression instanceof MethodInvocationTree invocation) {
@@ -820,7 +1105,7 @@ class CheckJavaLayout {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree invocation, Void unused) {
                 String key = callKey(invocation);
-                if (key != null && methods.containsKey(key)) {
+                if (!nested && key != null && methods.containsKey(key)) {
                     calls.computeIfAbsent(key, ignored -> new ArrayList<>()).add(invocation);
                 } else {
                     String foreign = anyKey(invocation);
@@ -851,7 +1136,7 @@ class CheckJavaLayout {
                     name = identifier.getName().toString();
                 } else if (select instanceof MemberSelectTree member) {
                     String qualifier = member.getExpression().toString();
-                    if (!"this".equals(qualifier) && !classNames.contains(qualifier)) {
+                    if (!"this".equals(qualifier) && !owner.getSimpleName().contentEquals(qualifier)) {
                         return null;
                     }
 
@@ -876,7 +1161,7 @@ class CheckJavaLayout {
 
                 return name + "#" + invocation.getArguments().size();
             }
-        }.scan(unit, null);
+        }.scan(owner.getMembers(), null);
 
         for (Map.Entry<String, MethodTree> entry : methods.entrySet()) {
             if (referenced.contains(entry.getKey()) || blocked.contains(entry.getKey())) {
