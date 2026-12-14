@@ -38,7 +38,9 @@ def has_multiple_arguments(line):
     tokens = code_tokens(line)
     pairs = {")": "(", "]": "[", "}": "{", ">": "<"}
     nested = []
-    for token in tokens[:-1]:
+    for index, token in enumerate(tokens[:-1]):
+        if token == "<" and ">" not in tokens[index + 1:]:
+            continue
         if token in pairs.values():
             nested.append(token)
         elif nested and pairs.get(token) == nested[-1]:
@@ -147,37 +149,52 @@ def is_closing_paren_line(stripped):
     return stripped.startswith(")")
 
 
-def call_violation(lines, start):
-    index = start + 1
+def is_boolean_equals(tokens):
+    start = 0
+    while start < len(tokens) and tokens[start] == "(":
+        start += 1
+    if tokens[start:start + 6] not in (["Boolean", ".", "TRUE", ".", "equals", "("],
+                                        ["Boolean", ".", "FALSE", ".", "equals", "("]):
+        return False
+
     depth = 1
-    while index < len(lines):
+    for index in range(start + 6, len(tokens)):
+        if tokens[index] == "(":
+            depth += 1
+        elif tokens[index] == ")":
+            depth -= 1
+            if depth == 0:
+                suffix = tokens[index + 1:]
+                return suffix == [")"] * start or suffix == [")"] * start + [","]
+    return False
+
+
+def call_violation(lines, start, changed=None):
+    check_all = changed is None or start + 1 in changed
+    depth = 1
+    argument = []
+    for index in range(start + 1, len(lines)):
         stripped = lines[index].strip()
-        if depth == 1 and is_closing_paren_line(stripped):
-            return None
-        if stripped.endswith(" //"):
-            if depth == 1:
+        if depth == 1:
+            if is_closing_paren_line(stripped):
+                return None
+            argument_start = index
+            argument.clear()
+            if check_all or index + 1 in changed:
+                if not stripped.endswith(" //"):
+                    return index, "End every argument with // and put ');' on its own line: " + stripped
                 if has_multiple_arguments(stripped):
                     return index, "Put one argument per line: " + stripped
-                if stripped.startswith(("Boolean.TRUE.equals(", "Boolean.FALSE.equals(")):
-                    return index, "Name the boolean in a local variable before passing it to the wrapped call. " + stripped
-            tokens = code_tokens(stripped)
-            depth += tokens.count("(") - tokens.count(")")
-            if depth <= 0:
-                return None
-            index += 1
-            continue
-        if depth > 1:
-            tokens = code_tokens(stripped)
-            depth += tokens.count("(") - tokens.count(")")
-            if depth <= 0:
-                return None
-            index += 1
-            continue
-        return index, (
-            "End every argument with // and put ');' on its own line: "
-            + stripped
-        )
-    return start, "Unclosed // call"
+        tokens = code_tokens(stripped)
+        argument.extend(tokens)
+        depth += tokens.count("(") - tokens.count(")")
+        if depth <= 0:
+            return None
+        if depth == 1 and is_boolean_equals(argument):
+            if check_all or any(line in changed for line in range(argument_start + 1, index + 2)):
+                return argument_start, "Name the boolean in a local variable before passing it to the wrapped call. " + lines[argument_start].strip()
+    if check_all:
+        return start, "Unclosed // call"
 
 
 def violations_in_sources(sources, diff, touched):
@@ -188,12 +205,10 @@ def violations_in_sources(sources, diff, touched):
             continue
         lines = source.splitlines()
         for start in call_starts(source):
-            violation = call_violation(lines, start)
+            violation = call_violation(lines, start, numbers)
             if violation is None:
                 continue
             line_index, message = violation
-            if (line_index + 1) not in numbers and (start + 1) not in numbers:
-                continue
             found.append(f"{path}:{line_index + 1}: {message}")
     return found
 
