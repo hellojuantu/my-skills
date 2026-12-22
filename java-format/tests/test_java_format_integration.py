@@ -7,7 +7,6 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 FORMAT_SCRIPT = SCRIPTS / "check_java_format.py"
-LOG_INITIALS_SCRIPT = SCRIPTS / "check_java_log_initials.py"
 CALL_WRAP_SCRIPT = SCRIPTS / "check_java_call_wrap.py"
 
 

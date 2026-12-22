@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""Review Java formatting and coding style in the working tree or check changes committed for a PR."""
+"""Check Java and MyBatis changes in the working tree, index, or a commit range."""
 
 import argparse
+from dataclasses import dataclass
+import hashlib
+import os
 from pathlib import Path
-import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from tempfile import TemporaryDirectory
 
-from check_java_call_wrap import git, java_diff_lines, pr_java_diff, pr_violations
-from check_java_log_initials import error_log_style_violations, lowercase_initials, message_finding
+from check_java_call_wrap import violations_in_sources
+from check_java_inspections import inspect_project, inspection_findings, report_inspections
 from check_java_qualifier_wrap import report_qualifier_wraps
+from check_mybatis import mapper_comparison_lines, mapper_findings
+from git_diff import git, java_diff_lines, pr_range
 
 
 BLOCK_GAP_MESSAGES = {
@@ -27,29 +33,41 @@ BLOCK_GAP_MESSAGES = {
 MAIN_ONLY_BLOCK_GAPS = {"if-else-gap", "try-gap"}
 FIELD_RULES = {"static-field", "field"}
 IDIOM_RULES = {"var-local", "empty-catch", "diamond", "debug-output"}
+MAIN_RULES = {
+    "java-sql", "nested-model", "json-body", "raw-request-body", "action-dispatch-endpoint",
+    "static-object-mapper", "service-test-hook", "scattered-guards", "boolean-flag-overload", "long-method",
+    "mapper-param", "validate-fo", "long-suffix", "resource-field",
+}
+SUGGESTIONS = {
+    "logger-lombok", "field-final", "constructor-lombok", "json-key", "json-tree-api",
+    "string-enum", "complex-condition",
+}
 TEAM_RULES = {
     "sneaky-throws", "final-class", "public-class", "log-error-throwable", "negated-helper",
     "start-cleanup", "test-resource-path", "inverted-boolean", "resolve-name",
     "complex-argument", "mixed-arguments", "complex-ternary", "boolean-flags",
 }
-XML_MARKUP = re.compile(r"<!\[CDATA\[.*?\]\]>|<!--.*?-->|<(?:[^>\"']|\"[^\"]*\"|'[^']*')*>", re.S)
-SQL_COMPARISON = re.compile(r"&lt;|&gt;|>")
 IMPORT_RULES = {"unused-import", "import-order", "import-gap"}
+MESSAGE_RULES = {"message-initial", "error-log-format"}
 
 
 def is_main_java(path):
     return "/src/main/java/" in "/" + path
 
 
+def is_sdk_java(path):
+    return "/sdk/" in "/" + path
+
+
 def is_test_java(path):
     return "/src/test/" in "/" + path
 
 
-def changed_java_files(repo):
-    diff_args = ("--name-only", "--diff-filter=d", "-z", "--", "*.java")
+def changed_java_files(repo, paths):
+    diff_args = ("--name-only", "--diff-filter=d", "-z", "--", *paths)
     staged = git(repo, "diff", "--cached", *diff_args).split("\0")
     unstaged = git(repo, "diff", *diff_args).split("\0")
-    untracked = git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", "*.java").split("\0")
+    untracked = git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", *paths).split("\0")
     return sorted({path for path in staged + unstaged + untracked if path.endswith(".java") and (repo / path).is_file()})
 
 
@@ -61,30 +79,43 @@ def report_check(label, command, repo):
     return result.returncode != 0
 
 
-def pr_message_findings(sources, additions):
-    for path, source in sources.items():
-        if path not in additions:
-            continue
-        for offset, (word, kind) in lowercase_initials(source):
-            line = source.count("\n", 0, offset) + 1
-            if line in additions[path]:
-                yield message_finding(path, line, word, kind)
-
-
-def error_log_findings(sources, additions):
-    for path, source in sources.items():
-        if not is_main_java(path) or path not in additions:
-            continue
-        changed = additions[path]
-        for offset, detail in error_log_style_violations(source):
-            line = source.count("\n", 0, offset) + 1
-            if line in changed:
-                yield f"{path}:{line}: {detail}"
+def compiled_java_classpath(cache_prefix, sources, main_class):
+    if not sources:
+        raise RuntimeError(f"Missing Java checker sources for {main_class}.")
+    digest = hashlib.sha256()
+    for path in sources:
+        digest.update(path.name.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    cache_dir = Path(tempfile.gettempdir()) / f"{cache_prefix}-{digest.hexdigest()[:16]}"
+    if (cache_dir / f"{main_class}.class").is_file():
+        return cache_dir
+    staging = Path(tempfile.mkdtemp(prefix=f"{cache_prefix}-build-", dir=cache_dir.parent))
+    try:
+        try:
+            result = subprocess.run(["javac", "-d", str(staging), *map(str, sources)], capture_output=True, text=True)
+        except FileNotFoundError as error:
+            raise RuntimeError("The Java checker requires JDK 17 or newer on PATH.") from error
+        if result.returncode:
+            raise RuntimeError(result.stderr.strip() or f"Could not compile {main_class}.")
+        try:
+            os.replace(staging, cache_dir)
+        except OSError:
+            if not (cache_dir / f"{main_class}.class").is_file():
+                raise
+            shutil.rmtree(staging, ignore_errors=True)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    return cache_dir
 
 
 def java_layout(sources):
     if not sources:
         return
+    layout_sources = sorted(Path(__file__).with_name("layout").glob("*.java"))
+    classpath = compiled_java_classpath("java-format-layout", layout_sources, "CheckJavaLayout")
     with TemporaryDirectory() as directory:
         snapshots = {}
         for index, (path, source) in enumerate(sources.items()):
@@ -92,9 +123,8 @@ def java_layout(sources):
             snapshot.write_text(source, encoding="utf-8")
             snapshots[snapshot] = path
 
-        runner = Path(__file__).with_name("CheckJavaLayout.java")
         try:
-            result = subprocess.run(["java", str(runner), *snapshots], capture_output=True, text=True)
+            result = subprocess.run(["java", "-cp", str(classpath), "CheckJavaLayout", *map(str, snapshots)], capture_output=True, text=True)
         except FileNotFoundError as error:
             raise RuntimeError("The Java layout check requires JDK 17 or newer on PATH.") from error
         if result.returncode:
@@ -113,7 +143,7 @@ def java_layout(sources):
             elif rule in BLOCK_GAP_MESSAGES or rule == "import-gap":
                 bounds = tuple(map(int, parts[2:6]))
                 detail = None
-            elif rule in {"brace", "var-local", "unused-import", "import-order", "debug-output"} | TEAM_RULES:
+            elif rule in {"brace", "var-local", "unused-import", "import-order", "debug-output"} | TEAM_RULES | MAIN_RULES | SUGGESTIONS | MESSAGE_RULES:
                 bounds = tuple(map(int, parts[2:4]))
                 detail = ":".join(parts[4:])
             else:
@@ -163,7 +193,7 @@ def baseline_layout_state(before_sources):
     return tight_fields, unused_imports
 
 
-def layout_findings(sources, additions, deleted_gaps, before_sources=None, *, pr_mode=False):
+def layout_findings(sources, additions, deleted_gaps, before_sources=None, *, pr_mode=False, inspections=(), whole_messages=False):
     lines = {path: source.split("\n") for path, source in sources.items()}
     entries = list(java_layout(sources))
 
@@ -187,6 +217,18 @@ def layout_findings(sources, additions, deleted_gaps, before_sources=None, *, pr
         changed = additions.get(path, ())
         deleted = deleted_gaps.get(path, ())
 
+        if rule == "message-initial":
+            first, last = bounds
+            if whole_messages or first in changed:
+                yield rule, f"{path}:{first}: {detail}"
+            continue
+
+        if rule == "error-log-format":
+            first, last = bounds
+            if is_main_java(path) and first in changed:
+                yield rule, f"{path}:{first}: {detail}"
+            continue
+
         if rule == "brace":
             first, last = bounds
             if changed_region(first, last, changed, deleted):
@@ -197,6 +239,18 @@ def layout_findings(sources, additions, deleted_gaps, before_sources=None, *, pr
             first, last = bounds
             if is_main_java(path) and changed_region(first, last, changed, deleted):
                 yield rule, f"{path}:{first}: Replace 'var' with the explicit type for local '{detail}'."
+            continue
+
+        if rule in MAIN_RULES or rule in SUGGESTIONS:
+            first, last = bounds
+            if rule == "static-object-mapper" and is_sdk_java(path):
+                continue
+            if is_main_java(path) and changed_region(first, last, changed, deleted):
+                if rule == "field-final":
+                    if (f"{path}:{first}:", "FieldMayBeFinal", detail) in inspections:
+                        continue
+                    detail = f"Field '{detail}' may be final. Check framework writes before changing it."
+                yield rule, f"{path}:{first}: {detail}"
             continue
 
         if rule in TEAM_RULES:
@@ -300,7 +354,9 @@ def report_findings(label, findings):
 
 def report_layout_sections(layout):
     sections = (
-        (TEAM_RULES, "Team rules"),
+        ({"message-initial"}, "Log and exception initials"),
+        ({"error-log-format"}, "Error log format"),
+        (TEAM_RULES | MAIN_RULES, "Team rules"),
         ({"brace"}, "Control braces"),
         (FIELD_RULES, "Field spacing"),
         (BLOCK_GAP_MESSAGES, "Block spacing"),
@@ -311,12 +367,16 @@ def report_layout_sections(layout):
     for rules, label in sections:
         section_findings = [finding for category, finding in layout if category in rules]
         failed = report_findings(label, section_findings) or failed
+    for rule, finding in layout:
+        if rule in SUGGESTIONS:
+            print(f"Warning: {finding} [{rule}]")
     return failed
 
 
 def check_parameters(repo, runner_args, additions, deleted_gaps):
     runner = Path(__file__).with_name("CheckJavaParameters.java")
-    result = subprocess.run(["java", str(runner), "--pr-candidates", *runner_args],
+    classpath = compiled_java_classpath("java-format-params", [runner], "CheckJavaParameters")
+    result = subprocess.run(["java", "-cp", str(classpath), "CheckJavaParameters", "--pr-candidates", *runner_args],
                             cwd=repo, capture_output=True, text=True)
     if result.returncode:
         raise RuntimeError(result.stderr.strip() or "Could not check Java method parameters.")
@@ -346,48 +406,25 @@ def git_show_map(repo, ref, paths):
     return {path: git(repo, "show", f"{ref}:{path}") for path in paths if path in tracked}
 
 
-def check_pr_format(repo, base, head):
-    revision_range, head_commit, diff = pr_java_diff(repo, base, head)
-    base_commit = revision_range.split("..", 1)[0]
-    additions, deleted_gaps = java_diff_lines(diff)
-    changed_paths = sorted(additions.keys() | deleted_gaps.keys())
-    sources = {path: git(repo, "show", f"{head_commit}:{path}") for path in changed_paths}
+def mapper_problems(repo, base, tip, xml, single_table):
+    previous = git_show_map(repo, base, sorted(xml.sources)) if base else {}
+    for path, source in xml.sources.items():
+        def read_owner(name):
+            if not name.isidentifier():
+                return ""
+            peer = Path(path).with_name(name + ".xml")
+            if str(peer) in xml.sources:
+                return xml.sources[str(peer)]
+            if tip is None:
+                target = repo / peer
+                return target.read_text(encoding="utf-8") if target.is_file() and not target.is_symlink() else ""
+            if tip == "":
+                return git(repo, "show", f":{peer}") if git(repo, "ls-files", "--", str(peer)) else ""
+            return git_show_map(repo, tip, [str(peer)]).get(str(peer), "")
 
-    print(f"Changed Java files ({len(sources)})")
-    for path in sources:
-        print(f"  {path}")
-    whitespace = report_check("Java diff whitespace", ["git", "diff", "--check", revision_range, "--", "*.java"], repo)
-    mappers = report_mapper_comparisons(*pr_mapper_state(repo, revision_range, head_commit))
-    if not sources:
-        return int(whitespace or mappers)
-
-    wrapping_findings = pr_violations(repo, base, head)
-    wrapping = report_findings("Wrapped calls", wrapping_findings)
-
-    messages = list(pr_message_findings(sources, additions))
-    msg_failed = report_findings("Log and exception initials", messages)
-    err_logs = report_findings("Error log format", list(error_log_findings(sources, additions)))
-
-    before_sources = git_show_map(repo, base_commit, changed_paths)
-    layout = list(layout_findings(sources, additions, deleted_gaps, before_sources=before_sources, pr_mode=True))
-    layout_failed = report_layout_sections(layout)
-
-    parameters = check_parameters(repo, ["--between", base_commit, head_commit], additions, deleted_gaps)
-    preview = report_qualifier_wraps(repo, changed_paths, additions=additions, sources=sources, require_tool=False)
-    return int(whitespace or mappers or wrapping or msg_failed or err_logs or layout_failed or parameters or preview)
-
-
-def mapper_comparison_lines(source):
-    """Return lines with SQL comparison operators written outside CDATA in a MyBatis mapper."""
-    if "<mapper" not in source:
-        return set()
-    spans = []
-    position = 0
-    for markup in XML_MARKUP.finditer(source):
-        spans.append((position, markup.start()))
-        position = markup.end()
-    spans.append((position, len(source)))
-    return {source.count("\n", 0, match.start()) + 1 for start, end in spans for match in SQL_COMPARISON.finditer(source, start, end)}
+        for line, message in mapper_findings(source, xml.additions.get(path, ()), xml.deleted_gaps.get(path, ()),
+                                             single_table, previous=previous.get(path, ""), read_owner=read_owner):
+            yield f"{path}:{line}: {message}"
 
 
 def report_mapper_comparisons(sources, additions):
@@ -398,84 +435,123 @@ def report_mapper_comparisons(sources, additions):
     return report_findings("MyBatis SQL comparisons", findings)
 
 
-def worktree_mapper_state(repo):
-    diff = git(repo, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
-               "--src-prefix=a/", "--dst-prefix=b/", "HEAD", "--", "*.xml")
-    additions, _ = java_diff_lines(diff, ".xml")
-    untracked = {path for path in git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", "*.xml").split("\0") if path}
-    paths = {path for path in additions.keys() | untracked if (repo / path).is_file()}
-    sources = {path: (repo / path).read_text(encoding="utf-8", errors="replace") for path in paths}
-    for path in untracked & paths:
-        additions[path] = range(1, sources[path].count("\n") + 2)
-    return sources, additions
+@dataclass
+class Changes:
+    sources: dict
+    additions: dict
+    deleted_gaps: dict
+    patch: str
 
 
-def pr_mapper_state(repo, revision_range, head_commit):
-    diff = git(repo, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
-               "--src-prefix=a/", "--dst-prefix=b/", revision_range, "--", "*.xml")
-    additions, _ = java_diff_lines(diff, ".xml")
-    return {path: git(repo, "show", f"{head_commit}:{path}") for path in additions}, additions
+def read_changes(repo, revision, tip, suffix, paths):
+    patch = git(repo, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
+                "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", *revision, "--", *paths)
+    additions, gaps = java_diff_lines(patch, suffix)
+    candidates = additions.keys() | gaps.keys()
+    if tip is None:
+        untracked = set(git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", *paths).split("\0"))
+        sources = {path: (repo / path).read_text(encoding="utf-8", errors="replace")
+                   for path in sorted(candidates | untracked)
+                   if path.endswith(suffix) and (repo / path).is_file() and not (repo / path).is_symlink()}
+        for path in untracked & sources.keys():
+            additions[path] = range(1, sources[path].count("\n") + 2)
+    else:
+        # An empty tip reads :path from the index, even for a partially staged file.
+        sources = {path: git(repo, "show", f"{tip}:{path}") for path in sorted(candidates)}
+    return Changes(sources, additions, gaps, patch)
 
 
-def worktree_diff_state(repo, files):
-    diff = git(repo, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
-               "--src-prefix=a/", "--dst-prefix=b/", "HEAD", "--", "*.java")
-    additions, deleted_gaps = java_diff_lines(diff)
-    untracked = set(git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", "*.java").split("\0"))
-    candidates = additions.keys() | deleted_gaps.keys() | untracked
-    sources = {path: (repo / path).read_text(encoding="utf-8") for path in files if path in candidates}
-    for path in untracked & sources.keys():
-        additions[path] = range(1, sources[path].count("\n") + 2)
-    return sources, additions, deleted_gaps
+def check_changes(repo, args):
+    if args.base:
+        base, tip = pr_range(repo, args.base, args.head or "HEAD")
+        revision = [f"{base}..{tip}"]
+        runner = ["--between", base, tip]
+    elif args.staged:
+        has_head = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], cwd=repo,
+                                  stdout=subprocess.DEVNULL).returncode == 0
+        base, tip = ("HEAD" if has_head else None), ""
+        revision, runner = ["--cached"], []
+    else:
+        base, tip = "HEAD", None
+        revision, runner = ["HEAD"], ["--worktree"]
+
+    selected = []
+    for name in args.file:
+        path = (repo / name).resolve()
+        if not path.is_relative_to(repo) or path.suffix not in {".java", ".xml"}:
+            raise ValueError(f"Expected a Java or XML file inside {repo}: {name}")
+        relative = path.relative_to(repo).as_posix()
+        spec = ":(literal)" + relative
+        if tip is None and not path.is_file():
+            raise ValueError(f"File not found: {name}")
+        if tip == "" and not git(repo, "ls-files", "--", spec):
+            raise ValueError(f"File not in index: {name}")
+        if tip and not git(repo, "ls-tree", "-r", "--name-only", tip, "--", spec):
+            raise ValueError(f"File not found at {tip}: {name}")
+        selected.append(spec)
+
+    java_paths = [p for p in selected if p.endswith(".java")] if selected else ["*.java"]
+    xml_paths = [p for p in selected if p.endswith(".xml")] if selected else ["*.xml"]
+    changes = read_changes(repo, revision, tip, ".java", java_paths) if java_paths else None
+    files = sorted(changes.sources) if changes else []
+    if tip is None and java_paths:
+        files = changed_java_files(repo, java_paths)
+    print(f"Changed Java files ({len(files)})")
+    for path in files:
+        print(f"  {path}")
+    failed = False
+    if xml_paths:
+        xml = read_changes(repo, revision, tip, ".xml", xml_paths)
+        failed = report_mapper_comparisons(xml.sources, xml.additions)
+        problems = list(mapper_problems(repo, base, tip, xml, args.single_table))
+        failed |= report_findings("MyBatis mapper conventions", problems)
+    if not changes or not changes.sources:
+        return int(failed)
+
+    sources = changes.sources
+    additions = changes.additions
+    failed |= report_check("Java diff whitespace", ["git", "diff", "--check", *revision, "--", *java_paths], repo)
+    failed |= report_findings("Wrapped calls", violations_in_sources(sources, changes.patch, additions))
+    before = git_show_map(repo, base, sorted(sources)) if base else {}
+    inspections = {}
+    if args.idea_report:
+        inspections = inspection_findings(repo, args.idea_report, additions)
+    elif args.idea_profile:
+        inspections = inspect_project(repo, args.idea_profile, additions)
+    layout = list(layout_findings(sources, additions, changes.deleted_gaps, before_sources=before,
+                                  pr_mode=tip is not None, inspections=inspections,
+                                  whole_messages=tip is None and not selected))
+    failed |= report_layout_sections(layout)
+    failed |= check_parameters(repo, [*runner, "--", *java_paths], additions, changes.deleted_gaps)
+    failed |= report_qualifier_wraps(repo, list(sources), additions=additions, sources=sources, require_tool=False)
+    if args.idea_report or args.idea_profile:
+        failed |= report_inspections(inspections)
+    return int(failed)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
-    parser.add_argument("--base", help="Check committed Java changes from the merge base with this ref.")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--base", help="Check committed changes from the merge base with this ref.")
+    scope.add_argument("--staged", action="store_true", help="Read staged content only.")
     parser.add_argument("--head", help="With --base, check this commit instead of HEAD.")
+    parser.add_argument("--file", action="append", default=[], help="Limit changes to this repository-relative path. Repeat for more files.")
+    parser.add_argument("--single-table", action="store_true", help="Reject JOIN and subqueries in all changed MyBatis mappers.")
+    idea = parser.add_mutually_exclusive_group()
+    idea.add_argument("--idea-profile", type=Path, help="Run IDEA offline with this inspection profile on a trusted project.")
+    idea.add_argument("--idea-report", type=Path, help="Include changed lines from an IDEA inspection XML file or directory.")
     args = parser.parse_args()
     if args.head is not None and args.base is None:
         parser.error("--head requires --base")
-    repo = Path(git(args.repo, "rev-parse", "--show-toplevel").strip())
-    if args.base is not None:
-        try:
-            return check_pr_format(repo, args.base, args.head or "HEAD")
-        except RuntimeError as error:
-            print(error, file=sys.stderr)
-            return 2
-
-    scripts = Path(__file__).resolve().parent
-    files = changed_java_files(repo)
-
-    print(f"Changed Java files ({len(files)})")
-    for path in files:
-        print(f"  {path}")
-    mappers = report_mapper_comparisons(*worktree_mapper_state(repo))
-    if not files:
-        return int(mappers)
-
-    whitespace = report_check("Java diff whitespace", ["git", "diff", "--check", "HEAD", "--", "*.java"], repo)
-    wrapping = report_check("Wrapped calls", [sys.executable, str(scripts / "check_java_call_wrap.py")], repo)
-    messages = report_check(
-        "Log and exception initials",
-        [sys.executable, str(scripts / "check_java_log_initials.py"), "--whole-files", *files],
-        repo,
-    )
-
+    if (args.idea_report or args.idea_profile) and (args.staged or args.base):
+        parser.error("IDEA inspections require the working tree used to produce the report")
     try:
-        sources, additions, deleted_gaps = worktree_diff_state(repo, files)
-        err_logs = report_findings("Error log format", list(error_log_findings(sources, additions)))
-        before_sources = git_show_map(repo, "HEAD", sorted(sources))
-        layout = list(layout_findings(sources, additions, deleted_gaps, before_sources=before_sources))
-        layout_failed = report_layout_sections(layout)
-        parameters = check_parameters(repo, ["--worktree"], additions, deleted_gaps)
-    except RuntimeError as error:
+        repo = Path(git(args.repo, "rev-parse", "--show-toplevel").strip()).resolve()
+        return check_changes(repo, args)
+    except (RuntimeError, ValueError, OSError) as error:
         print(error, file=sys.stderr)
         return 2
-
-    preview = report_qualifier_wraps(repo, files, additions=additions, require_tool=False)
-    return int(whitespace or mappers or wrapping or messages or err_logs or layout_failed or parameters or preview)
 
 
 if __name__ == "__main__":

@@ -272,7 +272,9 @@ class CheckJavaParameters {
         }
 
         if (worktree) {
-            String[] untracked = git(List.of("ls-files", "--others", "--exclude-standard", "-z", "--", "*.java")).split("\0");
+            List<String> paths = new ArrayList<>(List.of("ls-files", "--others", "--exclude-standard", "-z", "--"));
+            paths.addAll(separator < 0 ? List.of("*.java") : args.subList(separator + 1, args.size()));
+            String[] untracked = git(paths).split("\0");
             for (String path : untracked) {
                 if (!path.endsWith(".java") || seen.contains(path)) {
                     continue;
