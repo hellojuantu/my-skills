@@ -9,9 +9,9 @@ Run `python3` with the absolute path to [check_java_format.py](scripts/check_jav
 
 ## Format with IDEA
 
-For a standalone Java `format` request, run `--format-preview --file PATH` for the working tree. Repeat `--file` for additional targets. Show the full Eclipse formatter diff, including changes outside the edited lines, and confirm the scope before applying formatting. If IDEA uses a different formatter or the preview is unavailable, obtain an IDEA preview before proceeding.
+For a standalone Java `format` request, run `--format-preview --file PATH` for the working tree. Repeat `--file` for additional targets. Show the full diff from the Eclipse formatter and statement spacing checks, including changes outside the edited lines, and confirm the scope before applying formatting. If IDEA uses a different formatter or the preview is unavailable, obtain an IDEA preview before proceeding.
 
-For each confirmed file, clear the selection and run IDEA **Reformat Code** on the **whole file**. Limit formatting to a selection or changed lines only when explicitly requested.
+For each confirmed file, clear the selection and run IDEA **Reformat Code** on the **whole file**. Apply any confirmed blank-line edits that IDEA leaves out, then rerun the preview to verify the result. Limit formatting to a selection or changed lines only when explicitly requested.
 
 ## Review the current changes
 

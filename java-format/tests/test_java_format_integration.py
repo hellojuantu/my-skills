@@ -446,6 +446,40 @@ public class DocDemo {
             self.assertNotIn(b"-public class Demo", patch)
             subprocess.run(["git", "apply", "--check", "-"], cwd=repo, input=patch, check=True)
 
+    def test_preview_preserves_gap_after_collapsing_a_multiline_call(self):
+        sys.path.insert(0, str(SCRIPTS))
+        from check_java_qualifier_wrap import eclipse_jar
+
+        if not (jar := eclipse_jar()) or not jar.is_file():
+            self.skipTest("IntelliJ Eclipse Formatter jar not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_repo(Path(tmp))
+            (repo / "codeformat.xml").write_text(
+                '<profiles><profile name="test"><setting id="org.eclipse.jdt.core.formatter.tabulation.char" '
+                'value="space"/></profile></profiles>')
+            path = repo / "Demo.java"
+            path.write_text("""public class Demo {
+
+    public int read(Object response, int status) {
+        if (response == null) {
+            return status;
+        }
+        process(
+            response,
+            status
+        );
+        return status;
+    }
+}
+""")
+            args = ("--format-preview", "--file", "Demo.java")
+            preview = run_format(repo, *args)
+            self.assertEqual(preview.returncode, 0, preview.stderr)
+            subprocess.run(["git", "apply", "-"], cwd=repo, input=preview.stdout, text=True, check=True)
+            self.assertIn("}\n\n        process(response, status);\n\n        return status;", path.read_text())
+            self.assertIn("Unchanged: Demo.java", run_format(repo, *args).stdout)
+
     def test_format_preview_requires_java_files_and_formatter(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = init_repo(Path(tmp))

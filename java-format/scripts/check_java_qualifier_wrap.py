@@ -181,10 +181,7 @@ def format_snapshots(repo, sources):
         return profile_name, label, previews
 
 
-def report_format_preview(repo, files):
-    sources = {path: (repo / path).read_bytes().decode("utf-8") for path in files}
-    _, label, previews = format_snapshots(repo, sources)
-    print(f"Read-only Eclipse formatter preview ({label})")
+def print_format_diff(sources, previews):
     for path, source in sources.items():
         preview = previews[path]
         if source == preview:

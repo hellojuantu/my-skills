@@ -6,9 +6,9 @@ import javax.lang.model.element.Modifier;
 
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.IfTree;
-import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
@@ -72,43 +72,41 @@ public class SpacingAndBraceRules {
             return "if-gap";
         }
 
-        if (isEarlyReturnGuard(previous) && statement.getKind() != Tree.Kind.BREAK) {
+        if (isEarlyReturnGuard(previous)) {
             return "return-gap";
         }
 
-        if (isEarlyExitGuard(previous) && statement.getKind() != Tree.Kind.BREAK) {
+        if (isEarlyExitGuard(previous)) {
             return "guard-gap";
         }
 
-        if (isIfBlock(previous) && isLoop(statement)) {
-            return "if-loop-gap";
+        if (previous == null) {
+            return null;
         }
 
-        if (isIfElseBlock(previous) && continuesFlow(statement)) {
-            return "if-else-gap";
-        }
-
-        if (isLoop(previous) && (isIfBlock(statement) || isLoop(statement))) {
-            return "loop-block-gap";
-        }
-
-        if (previous != null && previous.getKind() == Tree.Kind.TRY && continuesFlow(statement)) {
-            return "try-gap";
-        }
-
-        if (isLoop(statement) && isMultilineCallStatement(ctx, previous)) {
-            return "loop-gap";
-        }
-
-        return null;
+        return switch (previous.getKind()) {
+            case TRY -> "try-gap";
+            case IF, FOR_LOOP, ENHANCED_FOR_LOOP, WHILE_LOOP, DO_WHILE_LOOP, SWITCH, SYNCHRONIZED, BLOCK -> "block-gap";
+            case VARIABLE, EXPRESSION_STATEMENT -> multilineGap(ctx, previous, statement);
+            default -> null;
+        };
     }
 
-    private static boolean isMultilineCallStatement(LayoutContext ctx, StatementTree statement) {
-        if (!(statement instanceof ExpressionStatementTree expression) || !(expression.getExpression() instanceof MethodInvocationTree)) {
-            return false;
+    private static String multilineGap(LayoutContext ctx, StatementTree previous, StatementTree statement) {
+        if (ctx.line(ctx.start(previous)) >= ctx.line(ctx.end(previous) - 1)) {
+            return null;
         }
 
-        return ctx.line(ctx.start(statement)) < ctx.line(ctx.end(statement) - 1);
+        if (previous instanceof VariableTree variable) {
+            return variable.getInitializer() == null ? null : "multiline-gap";
+        }
+
+        Tree expression = ((ExpressionStatementTree) previous).getExpression();
+        return switch (expression.getKind()) {
+            case METHOD_INVOCATION -> isLoop(statement) ? "loop-gap" : "multiline-gap";
+            case NEW_CLASS, ASSIGNMENT -> "multiline-gap";
+            default -> expression instanceof CompoundAssignmentTree ? "multiline-gap" : null;
+        };
     }
 
     private static boolean isRegularField(LayoutContext ctx, ClassTree owner, Tree tree) {
@@ -146,10 +144,6 @@ public class SpacingAndBraceRules {
         return tree instanceof IfTree branch && branch.getThenStatement().getKind() == Tree.Kind.BLOCK;
     }
 
-    private static boolean isIfElseBlock(Tree tree) {
-        return tree instanceof IfTree branch && branch.getElseStatement() != null && branch.getThenStatement().getKind() == Tree.Kind.BLOCK;
-    }
-
     private static boolean isEarlyReturnGuard(Tree tree) {
         if (!(tree instanceof IfTree branch) || branch.getElseStatement() != null || !(branch.getThenStatement() instanceof BlockTree block)) {
             return false;
@@ -180,10 +174,5 @@ public class SpacingAndBraceRules {
 
         Tree.Kind kind = tree.getKind();
         return kind == Tree.Kind.FOR_LOOP || kind == Tree.Kind.ENHANCED_FOR_LOOP || kind == Tree.Kind.WHILE_LOOP || kind == Tree.Kind.DO_WHILE_LOOP;
-    }
-
-    private static boolean continuesFlow(Tree tree) {
-        Tree.Kind kind = tree.getKind();
-        return kind != Tree.Kind.RETURN && kind != Tree.Kind.THROW && kind != Tree.Kind.BREAK && kind != Tree.Kind.YIELD;
     }
 }

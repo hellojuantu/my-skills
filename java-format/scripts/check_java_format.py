@@ -12,9 +12,9 @@ import sys
 import tempfile
 from tempfile import TemporaryDirectory
 
-from check_java_call_wrap import violations_in_sources
+from check_java_call_wrap import JAVA_LEXEME, violations_in_sources
 from check_java_inspections import inspect_project, inspection_findings, report_inspections
-from check_java_qualifier_wrap import report_format_preview, report_qualifier_wraps
+from check_java_qualifier_wrap import format_snapshots, print_format_diff, report_qualifier_wraps
 from check_mybatis import mapper_comparison_lines, mapper_findings
 from git_diff import git, java_diff_lines, pr_range
 
@@ -23,14 +23,12 @@ BLOCK_GAP_MESSAGES = {
     "if-gap": "Insert a blank line between these if blocks.",
     "return-gap": "Insert a blank line before this statement to separate it from the preceding early-return if block.",
     "guard-gap": "Insert a blank line before this statement to separate it from the preceding early-exit if block.",
-    "if-loop-gap": "Insert a blank line before this loop after the preceding if block.",
-    "if-else-gap": "Insert a blank line before this statement to separate it from the preceding if/else block.",
-    "loop-block-gap": "Insert a blank line between these control blocks.",
     "try-gap": "Insert a blank line before this statement to separate it from the preceding try block.",
+    "block-gap": "Insert a blank line after this control block.",
+    "multiline-gap": "Insert a blank line after this multiline statement.",
     "loop-gap": "Insert a blank line before the loop after this multiline call.",
 }
 
-MAIN_ONLY_BLOCK_GAPS = {"if-else-gap", "try-gap"}
 FIELD_RULES = {"static-field", "field"}
 IDIOM_RULES = {"var-local", "empty-catch", "diamond", "debug-output"}
 MAIN_RULES = {
@@ -193,6 +191,61 @@ def baseline_layout_state(before_sources):
     return tight_fields, unused_imports
 
 
+def gap_adjustment(lines, left_last, right_first):
+    between = lines[left_last:right_first - 1]
+    if all(line.strip() for line in between):
+        return 1
+    if len(between) > 1 and not any(line.strip() for line in between):
+        return 1 - len(between)
+    return 0
+
+
+def insert_statement_gap(parts, left_last, right_first):
+    end = parts[left_last - 1]
+    newline = "\r\n" if end.endswith("\r\n") else "\n"
+    if "/*" in end:
+        region = "".join(parts[left_last - 1:right_first])
+        for token in JAVA_LEXEME.finditer(region):
+            if token.start() >= len(end):
+                break
+            if not token[0].startswith("/*") or token.end() <= len(end):
+                continue
+            if token.end() > len(region) - len(parts[right_first - 1]):
+                # Both statements share the comment. Move it intact with the next statement.
+                indent = end[:len(end) - len(end.lstrip())]
+                parts[left_last - 1] = end[:token.start()].rstrip() + newline * 2 + indent + end[token.start():]
+            else:
+                parts[right_first - 1] = newline + parts[right_first - 1]
+            return
+    parts[left_last - 1] += newline
+
+
+def space_statements(previews):
+    lines = {path: text.splitlines(keepends=True) for path, text in previews.items()}
+    for path, rule, bounds, _ in java_layout(previews):
+        if rule not in BLOCK_GAP_MESSAGES:
+            continue
+        _, left_last, right_first, _ = bounds
+        parts = lines[path]
+        adjustment = gap_adjustment(parts, left_last, right_first)
+        # Keep original line indices stable for nested blocks.
+        if adjustment > 0 and left_last < right_first:
+            insert_statement_gap(parts, left_last, right_first)
+        elif adjustment < 0:
+            for i in range(left_last + 1, right_first - 1):
+                parts[i] = ""
+    return {path: "".join(parts) for path, parts in lines.items()}
+
+
+def report_format_preview(repo, files):
+    sources = {path: (repo / path).read_bytes().decode("utf-8") for path in files}
+    # A formatter can collapse existing calls or wrap new ones. Preserve both boundaries.
+    _, label, previews = format_snapshots(repo, space_statements(sources))
+    spaced = space_statements(previews)
+    print(f"Read-only Eclipse formatter preview ({label}) with statement spacing")
+    print_format_diff(sources, spaced)
+
+
 def layout_findings(sources, additions, deleted_gaps, before_sources=None, *, pr_mode=False, inspections=(), whole_messages=False):
     lines = {path: source.split("\n") for path, source in sources.items()}
     entries = list(java_layout(sources))
@@ -331,18 +384,17 @@ def layout_findings(sources, additions, deleted_gaps, before_sources=None, *, pr
             continue
 
         if rule in BLOCK_GAP_MESSAGES:
-            if rule in MAIN_ONLY_BLOCK_GAPS and not is_main_java(path):
-                continue
             left_first, left_last, right_first, right_last = bounds
-            blanks = {line for line in range(left_last + 1, right_first) if not lines[path][line - 1].strip()}
-            if blanks:
+            adjustment = gap_adjustment(lines[path], left_last, right_first)
+            if not adjustment:
                 continue
             statements_changed = (changed_region(left_first, left_last, changed, deleted)
                                   or changed_region(right_first, right_last, changed, deleted))
             separator_changed = (any(left_last < line < right_first for line in changed)
                                  or any(left_last <= gap < right_first for gap in deleted))
             if statements_changed or separator_changed:
-                yield rule, f"{path}:{right_first}: {BLOCK_GAP_MESSAGES[rule]}"
+                message = BLOCK_GAP_MESSAGES[rule] if adjustment > 0 else "Keep exactly one blank line between statements."
+                yield rule, f"{path}:{right_first}: {message}"
 
 
 def report_findings(label, findings):
