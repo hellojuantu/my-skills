@@ -45,6 +45,42 @@ def run_format(repo, *args):
 
 
 class JavaFormatIntegrationTests(unittest.TestCase):
+    def test_empty_interface_default_is_an_error_in_worktree_index_and_pr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_repo(Path(tmp))
+            name = "src/main/java/PaymentProvider.java"
+            original = """public interface PaymentProvider {
+    default void validateCheckout(PayOrderDO order) {
+        validate(order);
+    }
+    void validate(PayOrderDO order);
+    default boolean supports(PayOrderDO order) { return false; }
+    static void helper() {}
+    private void internal() {}
+    default void legacy() {}
+}
+"""
+            write_and_commit(repo, name, original)
+            path = repo / name
+            path.write_text(original.replace("        validate(order);\n", ""))
+            git(repo, "add", name)
+            for args in (("--file", name), ("--staged",), ("--base", "HEAD~1")):
+                if "--base" in args:
+                    git(repo, "commit", "-m", "Remove validation")
+                result = run_format(repo, *args)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn("PaymentProvider.java:2: Empty default method 'validateCheckout'", result.stdout)
+                self.assertEqual(result.stdout.count("Empty default method"), 1)
+
+            path.write_text(original.replace("validate(order);", "/* no-op */")
+                            .replace("default void legacy() {}", "default void skip() { return; }"))
+            result = run_format(repo)
+            self.assertEqual(result.stdout.count("Empty default method"), 2, result.stdout)
+            path.write_text(original.replace("default void validateCheckout(PayOrderDO order) {\n"
+                                             "        validate(order);\n    }", "void validateCheckout(PayOrderDO order);"))
+            result = run_format(repo)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
     def test_clean_production_class_passes_worktree_and_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = init_repo(Path(tmp))
@@ -446,7 +482,7 @@ public class DocDemo {
             self.assertNotIn(b"-public class Demo", patch)
             subprocess.run(["git", "apply", "--check", "-"], cwd=repo, input=patch, check=True)
 
-    def test_preview_preserves_gap_after_collapsing_a_multiline_call(self):
+    def test_preview_preserves_gap_and_explicit_argument_lines(self):
         sys.path.insert(0, str(SCRIPTS))
         from check_java_qualifier_wrap import eclipse_jar
 
@@ -477,7 +513,8 @@ public class DocDemo {
             preview = run_format(repo, *args)
             self.assertEqual(preview.returncode, 0, preview.stderr)
             subprocess.run(["git", "apply", "-"], cwd=repo, input=preview.stdout, text=True, check=True)
-            self.assertIn("}\n\n        process(response, status);\n\n        return status;", path.read_text())
+            self.assertIn("}\n\n        process( //\n", path.read_text())
+            self.assertIn("        );\n\n        return status;", path.read_text())
             self.assertIn("Unchanged: Demo.java", run_format(repo, *args).stdout)
 
     def test_format_preview_requires_java_files_and_formatter(self):

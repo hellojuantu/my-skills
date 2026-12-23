@@ -117,6 +117,7 @@ public class DesignAndBoundaryRules {
                 return super.visitMemberSelect(tree, unused);
             }
         }.scan(ctx.getUnit(), null);
+
         candidates.forEach((name, field) -> ctx.reportSingle("unused-private-field", field, "No direct reference to private field '" + name + "'. Check framework use before removal."));
     }
 
@@ -185,6 +186,7 @@ public class DesignAndBoundaryRules {
             if (plain && !flags.contains(Modifier.FINAL) && !flags.contains(Modifier.VOLATILE) && writes.get(name) == 1) {
                 ctx.reportSingle("field-final", field, name);
             }
+
             simple = simple && plain && flags.contains(Modifier.FINAL) && explicit && names.next().equals(name)
                 && params.get(i).getName().contentEquals(name) && params.get(i).getModifiers().getAnnotations().isEmpty()
                 && params.get(i).getType().toString().equals(field.getType().toString()) && CallAndExpressionRules.isVariable(assignment.getExpression(), name);
@@ -244,9 +246,11 @@ public class DesignAndBoundaryRules {
             } else if (ctx.isPay() && !webhook && rawBodyType(parameter.getType())) {
                 String message = "Bind fixed request JSON to a typed @Valid FO instead of @RequestBody " + parameter.getType()
                     + ". Keep raw bodies for webhook signature verification.";
+
                 ctx.reportSingle("raw-request-body", parameter, message);
             }
         }
+
         return true;
     }
 
@@ -261,11 +265,27 @@ public class DesignAndBoundaryRules {
         }
 
         BlockTree body = method.getBody();
-        if (!ctx.isPay() || body == null) {
+        if (body == null) {
+            return;
+        }
+
+        boolean defaultMethod = method.getModifiers().getFlags().contains(Modifier.DEFAULT);
+        boolean inInterface = owner != null && owner.getKind() == Tree.Kind.INTERFACE;
+        if (defaultMethod && inInterface && emptyBody(body)) {
+            ctx.reportSingle("empty-interface-default", method, "Empty default method '" + method.getName()
+                + "'. Declare it without a body and implement it explicitly in each implementing class, or supply a shared implementation.");
+        }
+
+        if (!ctx.isPay()) {
             return;
         }
 
         checkPayMethodComplexity(ctx, method, body);
+    }
+
+    private static boolean emptyBody(BlockTree body) {
+        return body.getStatements().stream().allMatch(statement -> statement.getKind() == Tree.Kind.EMPTY_STATEMENT
+            || (statement instanceof ReturnTree ret && ret.getExpression() == null));
     }
 
     public static void checkMapperParameters(LayoutContext ctx, ClassTree owner, MethodTree method) {
@@ -276,6 +296,7 @@ public class DesignAndBoundaryRules {
 
         List<? extends VariableTree> parameters = method.getParameters().stream()
             .filter(p -> !p.getType().toString().matches("(?:.*\\.)?(?:RowBounds|ResultHandler)(?:<.*>)?")).toList();
+
         if (parameters.size() > 1) {
             for (VariableTree parameter : parameters) {
                 if (!LayoutContext.annotated(parameter.getModifiers(), Set.of("Param"))) {
@@ -397,6 +418,7 @@ public class DesignAndBoundaryRules {
             if (lines > MAX_METHOD_LINES) {
                 String message = "Method '" + method.getName() + "' is " + lines + " lines long (limit " + MAX_METHOD_LINES
                     + "). Split cohesive stages or distinct business flows into separate methods.";
+
                 ctx.reportSpan("long-method", method, body, message);
             }
         }
@@ -405,6 +427,7 @@ public class DesignAndBoundaryRules {
         if (boolFlags >= MAX_BOOL_FLAGS) {
             String message = "Method '" + method.getName() + "' declares " + boolFlags
                 + " local boolean flags. Split distinct business flows into cohesive methods instead of multiplexing them with flags.";
+
             ctx.reportSpan("boolean-flag-overload", method, body, message);
         }
 
@@ -412,6 +435,7 @@ public class DesignAndBoundaryRules {
         if (requires >= MAX_REQUIRES || (requires >= 2 && hasInterleavedRequires(body))) {
             String message = "Method '" + method.getName() + "' scatters " + requires
                 + " require* checks. Validate inputs once at the entry boundary and trust validated domain models inside.";
+
             ctx.reportSpan("scattered-guards", method, body, message);
         }
     }
@@ -464,9 +488,11 @@ public class DesignAndBoundaryRules {
                 if (isRequireCall(invocation)) {
                     count[0]++;
                 }
+
                 return super.visitMethodInvocation(invocation, unused);
             }
         }.scan(tree, null);
+
         return count[0];
     }
 
@@ -489,9 +515,11 @@ public class DesignAndBoundaryRules {
                 if (booleanType(variable.getType())) {
                     count[0]++;
                 }
+
                 return super.visitVariable(variable, unused);
             }
         }.scan(body, null);
+
         return count[0];
     }
 
@@ -559,6 +587,7 @@ public class DesignAndBoundaryRules {
                 sawWorkAfterRequire = true;
             }
         }
+
         return false;
     }
 
@@ -593,9 +622,11 @@ public class DesignAndBoundaryRules {
                     default -> {
                     }
                 }
+
                 return super.visitUnary(tree, unused);
             }
         }.scan(owner, null);
+
         return writes;
     }
 }

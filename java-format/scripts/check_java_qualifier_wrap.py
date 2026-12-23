@@ -145,7 +145,7 @@ class FormatterUnavailable(RuntimeError):
     pass
 
 
-def format_snapshots(repo, sources):
+def format_snapshots(repo, sources, *, preserve_calls=False):
     resolved = resolve_formatter_config(repo)
     if resolved is None:
         raise FormatterUnavailable("Formatter preview unavailable (no codeformat.xml or .idea/eclipseCodeFormatter.xml found for this project)")
@@ -158,7 +158,7 @@ def format_snapshots(repo, sources):
     if jar is None or not jar.is_file() or java is None:
         raise FormatterUnavailable(f"{profile_name} preview ({label}) unavailable (requires Java and IntelliJ Eclipse Formatter; set CC_ECLIPSE_FORMATTER_JAR)")
 
-    runner = Path(__file__).with_name("JavaFormatPreview.java")
+    runner = Path(__file__).with_name("java") / "formatter" / "JavaFormatPreview.java"
     with TemporaryDirectory() as directory:
         out_dir = Path(directory) / "out"
         out_dir.mkdir()
@@ -168,8 +168,9 @@ def format_snapshots(repo, sources):
             snapshot.write_bytes(source.encode("utf-8"))
             input_paths.append(str(snapshot))
 
+        flags = ["--preserve-calls"] if preserve_calls else []
         result = subprocess.run(
-            [java, "-cp", str(jar), str(runner), "--profile", profile_name, str(profile), str(out_dir), *input_paths],
+            [java, "-cp", str(jar), str(runner), *flags, "--profile", profile_name, str(profile), str(out_dir), *input_paths],
             cwd=repo,
             capture_output=True,
             text=True,

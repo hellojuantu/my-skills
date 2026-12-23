@@ -12,6 +12,7 @@ import sys
 import tempfile
 from tempfile import TemporaryDirectory
 
+from check_handbook import mysql_findings, xml_findings
 from check_java_call_wrap import JAVA_LEXEME, violations_in_sources
 from check_java_inspections import inspect_project, inspection_findings, report_inspections
 from check_java_qualifier_wrap import format_snapshots, print_format_diff, report_qualifier_wraps
@@ -32,18 +33,32 @@ BLOCK_GAP_MESSAGES = {
 FIELD_RULES = {"static-field", "field"}
 IDIOM_RULES = {"var-local", "empty-catch", "diamond", "debug-output"}
 MAIN_RULES = {
+    "finally-return", "floating-suffix", "array-declaration", "fixed-list-mutation",
     "java-sql", "nested-model", "json-body", "raw-request-body", "action-dispatch-endpoint",
     "static-object-mapper", "service-test-hook", "scattered-guards", "boolean-flag-overload", "long-method",
     "mapper-param", "validate-fo", "long-suffix", "resource-field", "method-access",
 }
-SUGGESTIONS = {
+TEST_SUGGESTIONS = {"test-calls-test", "test-order"}
+SUGGESTIONS = TEST_SUGGESTIONS | {
+    "abstract-contract", "log-json", "overload-order", "bean-copy", "logging-facade",
+    "tab-indent", "comment-space", "keyword-space", "comma-space",
+    "missing-override", "thread-local-field", "jdbc-time-field", "timer-thread", "deprecated-call", "static-via-instance",
+    "current-millis", "thread-local-cleanup", "lock-cleanup", "to-array-cast", "fixed-list-change", "immutable-mutation",
+    "package-name", "identifier-name", "type-name", "member-name", "constant-name", "abstract-name",
+    "exception-name", "test-location", "interface-modifier", "method-length", "model-boolean-name",
+    "model-primitive", "model-default",
+    "equals-hash-code", "split-index", "enum-field", "direct-thread", "log-concatenation",
+    "switch-fallthrough", "condition-assignment", "boxed-equality", "floating-equality", "decimal-equality", "decimal-constructor",
+    "week-year", "collection-size", "map-merge", "foreach-mutation", "executor-factory",
+    "shared-date-format", "repeated-pattern",
     "logger-lombok", "field-final", "unused-private-field", "constructor-lombok", "json-key", "json-tree-api",
     "string-enum", "complex-condition",
+    "nested-condition-call", "compound-comparison", "argument-conversion", "mixed-logic", "deep-nesting",
 }
 TEAM_RULES = {
     "sneaky-throws", "final-class", "public-class", "log-error-throwable", "negated-helper",
     "start-cleanup", "test-resource-path", "inverted-boolean", "resolve-name",
-    "complex-argument", "mixed-arguments", "complex-ternary", "boolean-flags",
+    "complex-argument", "mixed-arguments", "complex-ternary", "boolean-flags", "empty-interface-default",
 }
 IMPORT_RULES = {"unused-import", "import-order", "import-gap"}
 MESSAGE_RULES = {"message-initial", "error-log-format"}
@@ -109,10 +124,10 @@ def compiled_java_classpath(cache_prefix, sources, main_class):
     return cache_dir
 
 
-def java_layout(sources):
+def java_layout(sources, *, resolve_types=True):
     if not sources:
         return
-    layout_sources = sorted(Path(__file__).with_name("layout").glob("*.java"))
+    layout_sources = sorted(Path(__file__).with_name("java").glob("layout/*.java"))
     classpath = compiled_java_classpath("java-format-layout", layout_sources, "CheckJavaLayout")
     with TemporaryDirectory() as directory:
         snapshots = {}
@@ -122,7 +137,8 @@ def java_layout(sources):
             snapshots[snapshot] = path
 
         try:
-            result = subprocess.run(["java", "-cp", str(classpath), "CheckJavaLayout", *map(str, snapshots)], capture_output=True, text=True)
+            options = ["--types"] if resolve_types and any(is_main_java(p) or is_test_java(p) for p in sources) else []
+            result = subprocess.run(["java", "-cp", str(classpath), "CheckJavaLayout", *options, *map(str, snapshots)], capture_output=True, text=True)
         except FileNotFoundError as error:
             raise RuntimeError("The Java layout check requires JDK 17 or newer on PATH.") from error
         if result.returncode:
@@ -173,7 +189,7 @@ def baseline_layout_state(before_sources):
         return tight_fields, unused_imports
     before_lines = {path: source.split("\n") for path, source in before_sources.items()}
     try:
-        entries = list(java_layout(before_sources))
+        entries = list(java_layout(before_sources, resolve_types=False))
     except RuntimeError:
         return tight_fields, unused_imports
     for path, rule, bounds, detail in entries:
@@ -222,7 +238,7 @@ def insert_statement_gap(parts, left_last, right_first):
 
 def space_statements(previews):
     lines = {path: text.splitlines(keepends=True) for path, text in previews.items()}
-    for path, rule, bounds, _ in java_layout(previews):
+    for path, rule, bounds, _ in java_layout(previews, resolve_types=False):
         if rule not in BLOCK_GAP_MESSAGES:
             continue
         _, left_last, right_first, _ = bounds
@@ -240,15 +256,45 @@ def space_statements(previews):
 def report_format_preview(repo, files):
     sources = {path: (repo / path).read_bytes().decode("utf-8") for path in files}
     # A formatter can collapse existing calls or wrap new ones. Preserve both boundaries.
-    _, label, previews = format_snapshots(repo, space_statements(sources))
+    _, label, previews = format_snapshots(repo, space_statements(sources), preserve_calls=True)
     spaced = space_statements(previews)
     print(f"Read-only Eclipse formatter preview ({label}) with statement spacing")
     print_format_diff(sources, spaced)
 
 
+def token_spacing(source, changed):
+    line = 1
+    offset = 0
+    previous = ""
+    seen = set()
+    for token in JAVA_LEXEME.finditer(source):
+        gap = source[offset:token.start()]
+        line += gap.count("\n")
+        value = token[0]
+        if line in changed:
+            if "\t" in gap.rsplit("\n", 1)[-1] and (line, "tab") not in seen:
+                seen.add((line, "tab"))
+                yield line, "tab-indent", "Use spaces instead of tabs between Java tokens."
+            if value.startswith("//") and value[2:].strip() and not value.startswith(("///", "//noinspection", "//region", "//endregion")):
+                if not value.startswith("// ") or value[3].isspace():
+                    yield line, "comment-space", "Use a single space after // before the comment text."
+            if not gap and value == "(" and previous in {"if", "for", "switch", "while", "catch"}:
+                yield line, "keyword-space", "Separate the control keyword and opening parenthesis."
+            if not gap and previous == "," and value != "}" and (line, "comma") not in seen:
+                seen.add((line, "comma"))
+                yield line, "comma-space", "Separate comma-delimited items with a space or line break."
+        line += value.count("\n")
+        offset = token.end()
+        previous = value
+
+
 def layout_findings(sources, additions, deleted_gaps, before_sources=None, *, pr_mode=False, inspections=(), whole_messages=False):
     lines = {path: source.split("\n") for path, source in sources.items()}
     entries = list(java_layout(sources))
+    for path, source in sources.items():
+        if is_main_java(path):
+            for line, rule, detail in token_spacing(source, additions.get(path, ())):
+                yield rule, f"{path}:{line}: {detail}"
 
     # Only parse baseline files that actually have a candidate field-spacing or unused-import finding.
     need_baseline = set()
@@ -298,7 +344,8 @@ def layout_findings(sources, additions, deleted_gaps, before_sources=None, *, pr
             first, last = bounds
             if rule == "static-object-mapper" and is_sdk_java(path):
                 continue
-            if is_main_java(path) and changed_region(first, last, changed, deleted):
+            in_scope = is_test_java(path) if rule in TEST_SUGGESTIONS else is_main_java(path)
+            if in_scope and changed_region(first, last, changed, deleted):
                 if rule == "field-final":
                     if (f"{path}:{first}:", "FieldMayBeFinal", detail) in inspections:
                         continue
@@ -426,7 +473,7 @@ def report_layout_sections(layout):
 
 
 def check_parameters(repo, runner_args, additions, deleted_gaps):
-    runner = Path(__file__).with_name("CheckJavaParameters.java")
+    runner = Path(__file__).with_name("java") / "parameters" / "CheckJavaParameters.java"
     classpath = compiled_java_classpath("java-format-params", [runner], "CheckJavaParameters")
     result = subprocess.run(["java", "-cp", str(classpath), "CheckJavaParameters", "--pr-candidates", *runner_args],
                             cwd=repo, capture_output=True, text=True)
@@ -438,6 +485,9 @@ def check_parameters(repo, runner_args, additions, deleted_gaps):
     warnings = []
     for index in range(0, len(fields) - 1, 7):
         path, first, last, line, method, parameter, private = fields[index:index + 7]
+        if not parameter:
+            warnings.append(f"Warning: {path}:{line}: {method}: return value is never used")
+            continue
         if not changed_region(int(first), int(last), additions.get(path, ()), deleted_gaps.get(path, ())):
             continue
         location = f"{path}:{line}: {method}:"
@@ -513,6 +563,14 @@ def read_changes(repo, revision, tip, suffix, paths):
     return Changes(sources, additions, gaps, patch)
 
 
+def report_handbook(changes, checker):
+    for path, source in changes.sources.items():
+        changed = changes.additions.get(path, ())
+        for line, rule, message in dict.fromkeys(checker(path, source)):
+            if line in changed:
+                print(f"Warning: {path}:{line}: {message} [{rule}]")
+
+
 def check_changes(repo, args):
     if args.base:
         base, tip = pr_range(repo, args.base, args.head or "HEAD")
@@ -532,7 +590,7 @@ def check_changes(repo, args):
         path = (repo / name).resolve()
         if args.format_preview and path.suffix != ".java":
             raise ValueError(f"--format-preview requires a Java source: {name}")
-        if not path.is_relative_to(repo) or path.suffix not in {".java", ".xml"}:
+        if not path.is_relative_to(repo) or path.suffix not in ({".java", ".xml", ".sql"} if args.mysql else {".java", ".xml"}):
             raise ValueError(f"Expected a Java or XML file inside {repo}: {name}")
         relative = path.relative_to(repo).as_posix()
         spec = ":(literal)" + relative
@@ -560,8 +618,14 @@ def check_changes(repo, args):
     for path in files:
         print(f"  {path}")
     failed = False
+    if args.mysql:
+        sql_paths = [p for p in selected if p.endswith(".sql")] if selected else ["*.sql"]
+        if sql_paths:
+            sql = read_changes(repo, revision, tip, ".sql", sql_paths)
+            report_handbook(sql, lambda path, source: mysql_findings(source))
     if xml_paths:
         xml = read_changes(repo, revision, tip, ".xml", xml_paths)
+        report_handbook(xml, xml_findings)
         failed = report_mapper_comparisons(xml.sources, xml.additions)
         problems = list(mapper_problems(repo, base, tip, xml, args.single_table))
         failed |= report_findings("MyBatis mapper conventions", problems)
@@ -599,6 +663,7 @@ def main():
     scope.add_argument("--staged", action="store_true", help="Read staged content only.")
     parser.add_argument("--head", help="With --base, check this commit instead of HEAD.")
     parser.add_argument("--file", action="append", default=[], help="Limit changes to this repository-relative path. Repeat for more files.")
+    parser.add_argument("--mysql", action="store_true", help="Check changed MySQL .sql scripts for handbook conventions.")
     parser.add_argument("--single-table", action="store_true", help="Reject JOIN and subqueries in all changed MyBatis mappers.")
     idea = parser.add_mutually_exclusive_group()
     idea.add_argument("--idea-profile", type=Path, help="Run IDEA offline with this inspection profile on a trusted project.")
@@ -607,7 +672,7 @@ def main():
     if args.format_preview:
         if not args.file:
             parser.error("--format-preview requires one or more Java --file paths")
-        if args.idea_report or args.idea_profile or args.single_table:
+        if args.idea_report or args.idea_profile or args.single_table or args.mysql:
             parser.error("--format-preview cannot run inspections or mapper checks")
     if args.head is not None and args.base is None:
         parser.error("--head requires --base")

@@ -7,7 +7,7 @@ from textwrap import indent
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from check_java_format import BLOCK_GAP_MESSAGES, layout_findings, space_statements
-from check_java_call_wrap import violations_in_sources
+from check_java_call_wrap import code_tokens, violations_in_sources
 from check_java_qualifier_wrap import eclipse_jar, format_snapshots, qualifier_breaks
 from test_java_format_integration import init_repo, run_format
 
@@ -106,6 +106,50 @@ class StatementSpacingTest(unittest.TestCase):
         touched = {"Demo.java": range(1, len(actual.splitlines()) + 1)}
         self.assertEqual(violations_in_sources({"Demo.java": actual}, "", touched), [])
         self.assertEqual(format_snapshots(repo, first)[2], first)
+
+        path = repo / "Demo.java"
+        path.write_text(plain)
+        args = ("--format-preview", "--file", path.name)
+        result = run_format(repo, *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(path.read_text(), plain)
+        subprocess.run(["git", "apply", "--whitespace=error", "-"], cwd=repo, input=result.stdout, text=True, check=True)
+        self.assertEqual(path.read_text(), actual)
+        self.assertIn("Unchanged: Demo.java", run_format(repo, *args).stdout)
+
+    def test_auto_wrapped_parent_preserves_naturally_split_constructor(self):
+        repo = self.formatter_repo()
+        call = "process(\n    " + EXTRACTOR + ",\n    status\n);"
+        source = example("Demo", call)
+        result = format_snapshots(repo, {"Demo.java": source}, preserve_calls=True)[2]
+        actual = result["Demo.java"]
+        self.assertIn("process( //", actual)
+        self.assertIn("new RdbCheckExtractor( //", actual)
+        self.assertEqual(code_tokens(source), code_tokens(actual))
+        touched = {"Demo.java": range(1, len(actual.splitlines()) + 1)}
+        self.assertEqual(violations_in_sources(result, "", touched), [])
+        self.assertEqual(format_snapshots(repo, result, preserve_calls=True)[2], result)
+
+    def test_preview_marks_only_calls_that_lose_argument_breaks(self):
+        repo = self.formatter_repo()
+        bodies = {
+            "Unicode": 'send(\n    "状态🙂,()",\n    lookup(key, fallback)\n);',
+            "Inline": "send(response, status);",
+            "Comment": "send(\n    response, // keep this note\n    status\n);",
+            "Callback": "send(\n    x -> {\n        update();\n    },\n    status\n);",
+            "BooleanFlag": "send(\n    Boolean.TRUE.equals(enabled),\n    status\n);",
+            "Single": "send(\n    response\n);",
+            "Control": "if (ready) {\n    update();\n}",
+        }
+        sources = {name: example(name, body).replace("\n", "\r\n") for name, body in bodies.items()}
+        formatted = format_snapshots(repo, sources, preserve_calls=True)[2]
+        for name, actual in formatted.items():
+            with self.subTest(name=name):
+                self.assertEqual(code_tokens(sources[name]), code_tokens(actual))
+                self.assertNotIn("\n", actual.replace("\r\n", ""))
+                self.assertEqual("( //" in actual, name == "Unicode")
+        self.assertIn("// keep this note", formatted["Comment"])
+        self.assertEqual(format_snapshots(repo, formatted, preserve_calls=True)[2], formatted)
 
     def test_long_arguments_wrap_without_comments_and_leave_one_blank_line(self):
         repo = self.formatter_repo()

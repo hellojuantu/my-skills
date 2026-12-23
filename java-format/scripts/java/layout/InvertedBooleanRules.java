@@ -63,6 +63,7 @@ public class InvertedBooleanRules {
                 methods.put(method.getName() + "#" + method.getParameters().size(), method);
             }
         }
+
         return methods;
     }
 
@@ -132,6 +133,7 @@ public class InvertedBooleanRules {
         while (expression instanceof ParenthesizedTree parenthesized) {
             expression = parenthesized.getExpression();
         }
+
         return expression;
     }
 

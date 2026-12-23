@@ -119,6 +119,22 @@ public class LogAndMessageRules {
             return;
         }
 
+        for (ExpressionTree argument : args) {
+            if (!(argument instanceof MethodInvocationTree nested) || !(nested.getMethodSelect() instanceof MemberSelectTree converter)) {
+                continue;
+            }
+
+            String conversion = converter.getIdentifier().toString();
+            if (Set.of("toJSONString", "writeValueAsString", "toJson").contains(conversion)) {
+                ctx.reportSingle("log-json", nested, "Review eager JSON serialization in the log call. Prefer the required fields.");
+            }
+        }
+
+        ExpressionTree message = args.get(0);
+        if (message instanceof BinaryTree binary && binary.getKind() == Tree.Kind.PLUS) {
+            ctx.reportSingle("log-concatenation", message, "Use logger placeholders for dynamic values and preserve any trailing exception.");
+        }
+
         LiteralTree literal = logMessage(args);
         if (literal != null) {
             checkInitial(ctx, literal, "log");
@@ -218,6 +234,7 @@ public class LogAndMessageRules {
                 return scope.get(name);
             }
         }
+
         return null;
     }
 
@@ -227,6 +244,7 @@ public class LogAndMessageRules {
                 return false;
             }
         }
+
         return true;
     }
 
@@ -254,6 +272,7 @@ public class LogAndMessageRules {
         while (expr instanceof ParenthesizedTree group) {
             expr = group.getExpression();
         }
+
         return expr;
     }
 
@@ -332,6 +351,7 @@ public class LogAndMessageRules {
             if (EXCEPTION_VAR.matcher(excName).matches() && hasRootCauseCall(args.get(2))) {
                 String message = "Put ExceptionUtils.getRootCauseMessage(" + excName + ") before " + excName
                     + " in log.error so '{}' formats the message and " + excName + " logs the stack trace.";
+
                 ctx.reportSingle("error-log-format", invocation, message);
                 return;
             }
@@ -354,6 +374,7 @@ public class LogAndMessageRules {
             count++;
             index += 2;
         }
+
         return count;
     }
 
@@ -372,6 +393,7 @@ public class LogAndMessageRules {
                 return super.visitMethodInvocation(call, unused);
             }
         }.scan(expr, null);
+
         return found[0];
     }
 
@@ -380,6 +402,7 @@ public class LogAndMessageRules {
         while (end > 0 && text.charAt(end - 1) == '.') {
             end--;
         }
+
         return text.substring(0, end);
     }
 

@@ -50,7 +50,7 @@ public class SpacingAndBraceRules {
     }
 
     public static void checkLoopBraces(LayoutContext ctx, Tree loop, Tree body, String label) {
-        if (body != null && body.getKind() != Tree.Kind.BLOCK && body.getKind() != Tree.Kind.EMPTY_STATEMENT) {
+        if (body != null && body.getKind() != Tree.Kind.BLOCK) {
             ctx.reportSpan("brace", loop, body, label);
         }
     }

@@ -39,6 +39,8 @@ public class CallAndExpressionRules {
 
     private static final Pattern     ENUM_VALUE        = Pattern.compile("(?i)(?:.*\\.)?(?:get)?(?:action|status|intent|state|deliveryState|paymentStatus)(?:\\(\\))?");
 
+    private static final Pattern     CONVERSION        = Pattern.compile("parse(?:Unsigned)?(?:Int|Long|Float|Double|Short|Byte|Boolean)?|convert(?:Value|To[A-Z]\\w*)?|to[A-Z]\\w*");
+
     private CallAndExpressionRules() {
     }
 
@@ -70,15 +72,70 @@ public class CallAndExpressionRules {
 
     public static void checkLogicalCondition(LayoutContext ctx, BinaryTree binary, boolean inCondition) {
         boolean logical = binary.getKind() == Tree.Kind.CONDITIONAL_AND || binary.getKind() == Tree.Kind.CONDITIONAL_OR;
+        if (!inCondition && mixesOperators(binary)) {
+            ctx.reportSingle("mixed-logic", binary, "Group && and || explicitly with parentheses to show which conditions belong together.");
+        }
+
         if (logical && !inCondition && logicalTerms(binary) >= 4) {
             ctx.reportSingle("complex-condition", binary, "Separate independent guards or name the business condition.");
         }
     }
 
+    private static boolean mixesOperators(ExpressionTree expression) {
+        if (expression instanceof ParenthesizedTree group) {
+            return mixesOperators(group.getExpression());
+        }
+
+        if (!(expression instanceof BinaryTree binary)) {
+            return false;
+        }
+
+        ExpressionTree left = binary.getLeftOperand();
+        ExpressionTree right = binary.getRightOperand();
+        // A parenthesized operand is an explicit group, but can still mix operators inside it.
+        if (binary.getKind() == Tree.Kind.CONDITIONAL_OR
+            && (left.getKind() == Tree.Kind.CONDITIONAL_AND || right.getKind() == Tree.Kind.CONDITIONAL_AND)) {
+            return true;
+        }
+
+        boolean logical = binary.getKind() == Tree.Kind.CONDITIONAL_OR || binary.getKind() == Tree.Kind.CONDITIONAL_AND;
+        return logical && (mixesOperators(left) || mixesOperators(right));
+    }
+
+    private static boolean convertsArgument(ExpressionTree argument) {
+        if (!(underlyingValue(argument) instanceof MethodInvocationTree call) || call.getArguments().isEmpty()) {
+            return false;
+        }
+
+        ExpressionTree select = call.getMethodSelect();
+        String name;
+        if (select instanceof MemberSelectTree member) {
+            name = member.getIdentifier().toString();
+            String owner = member.getExpression().toString();
+            if (owner.equals("Collectors") || owner.equals("java.util.stream.Collectors")) {
+                return false;
+            }
+
+            if (name.equals("of") && (owner.equals("ZoneId") || owner.equals("java.time.ZoneId"))) {
+                return true;
+            }
+        } else {
+            name = select.toString();
+        }
+
+        return !name.equals("toString") && !name.equals("toArray") && CONVERSION.matcher(name).matches();
+    }
+
     public static void checkArguments(LayoutContext ctx, Tree callee, List<? extends ExpressionTree> arguments, Set<String> strings) {
         List<ExpressionTree> calculations = new ArrayList<>();
         boolean longCalculation = false;
+        long lastConversionLine = -1;
         for (ExpressionTree argument : arguments) {
+            if (convertsArgument(argument) && ctx.start(argument) >= 0 && ctx.line(ctx.start(argument)) != lastConversionLine) {
+                ctx.reportSingle("argument-conversion", argument, "Name the parsed or converted value in a local variable before passing it as an argument.");
+                lastConversionLine = ctx.line(ctx.start(argument));
+            }
+
             int cost = argumentMathCost(argument, strings);
             if (cost >= 3) {
                 calculations.add(argument);
@@ -245,9 +302,11 @@ public class CallAndExpressionRules {
                     case CONDITIONAL_EXPRESSION, CONDITIONAL_AND, CONDITIONAL_OR -> found[0] = true;
                     default -> super.scan(node, unused);
                 }
+
                 return null;
             }
         };
+
         choice.accept(scanner, null);
         return found[0];
     }
@@ -418,6 +477,7 @@ public class CallAndExpressionRules {
                 return null;
             }
         }.scan(tree, null);
+
         return found[0];
     }
 
@@ -435,6 +495,7 @@ public class CallAndExpressionRules {
                 return super.visitMethodInvocation(call, ignored);
             }
         }.scan(tree, null);
+
         return found[0];
     }
 }

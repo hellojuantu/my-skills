@@ -122,13 +122,20 @@ public class LayoutContext {
         return positions.getEndPosition(unit, tree);
     }
 
+    public void reportStart(String rule, Tree tree, String detail) {
+        long first = start(tree);
+        reportRange(rule, first, first + 1, detail);
+    }
+
     public void reportSingle(String rule, Tree tree, String detail) {
         reportSpan(rule, tree, tree, detail);
     }
 
     public void reportSpan(String rule, Tree startTree, Tree endTree, String detail) {
-        long startPos = start(startTree);
-        long endPos = end(endTree);
+        reportRange(rule, start(startTree), end(endTree), detail);
+    }
+
+    private void reportRange(String rule, long startPos, long endPos, String detail) {
         if (startPos >= 0 && endPos > startPos) {
             String suffix = detail == null ? "" : ":" + detail;
             System.out.println(sourceFile + ":" + rule + ":" + line(startPos) + ":" + line(endPos - 1) + suffix);
@@ -189,6 +196,7 @@ public class LayoutContext {
                 return true;
             }
         }
+
         return false;
     }
 
@@ -199,6 +207,7 @@ public class LayoutContext {
                 return true;
             }
         }
+
         return false;
     }
 

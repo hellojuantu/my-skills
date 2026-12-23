@@ -12,7 +12,7 @@ import com.sun.source.tree.*;
 import com.sun.source.util.*;
 
 /** Run with JDK 17+ from the repository root. Reads the index, worktree, or commit blobs through Git. */
-class CheckJavaParameters {
+public class CheckJavaParameters {
 
     private record Finding(long first, long last, long line, String methodName, String parameterName, boolean privateMethod) {
     }
@@ -185,6 +185,83 @@ class CheckJavaParameters {
         }
     }
 
+    private static void inspectReturns(CompilationUnitTree unit, SourcePositions positions, List<Finding> findings) {
+        Set<String> methods = new HashSet<>();
+        Set<String> ignored = new HashSet<>();
+        Set<String> skip = new HashSet<>();
+        new TreePathScanner<Void, Void>() {
+
+            @Override
+            public Void visitMethod(MethodTree method, Void unused) {
+                String name = method.getName().toString();
+                if (!methods.add(name)) {
+                    skip.add(name);
+                }
+
+                return super.visitMethod(method, unused);
+            }
+
+            @Override
+            public Void visitMemberReference(MemberReferenceTree reference, Void unused) {
+                skip.add(reference.getName().toString());
+                return super.visitMemberReference(reference, unused);
+            }
+
+            @Override
+            public Void visitMethodInvocation(MethodInvocationTree call, Void unused) {
+                ExpressionTree select = call.getMethodSelect();
+                String name = select.toString();
+                if (select instanceof MemberSelectTree member) {
+                    name = member.getIdentifier().toString();
+                    String receiver = member.getExpression().toString();
+                    if (!receiver.equals("this")) {
+                        skip.add(name);
+                    }
+                }
+
+                Tree parent = getCurrentPath().getParentPath().getLeaf();
+                if (parent instanceof ExpressionStatementTree) {
+                    ignored.add(name);
+                } else {
+                    skip.add(name);
+                }
+
+                return super.visitMethodInvocation(call, unused);
+            }
+        }.scan(unit, null);
+
+        ignored.removeAll(skip);
+        for (Tree declaration : unit.getTypeDecls()) {
+            if (declaration instanceof ClassTree type) {
+                collectIgnoredReturns(type, ignored, positions, unit, findings);
+            }
+        }
+    }
+
+    private static void collectIgnoredReturns(ClassTree type, Set<String> ignored, SourcePositions positions, CompilationUnitTree unit, List<Finding> findings) {
+        LineMap lines = unit.getLineMap();
+        for (Tree member : type.getMembers()) {
+            if (!(member instanceof MethodTree method)) {
+                continue;
+            }
+
+            String methodName = method.getName().toString();
+            if (!ignored.contains(methodName)) {
+                continue;
+            }
+
+            Tree result = method.getReturnType();
+            boolean privateMethod = method.getModifiers().getFlags().contains(Modifier.PRIVATE);
+            if (!privateMethod || result == null || result.toString().equals("void")) {
+                continue;
+            }
+
+            long line = lines.getLineNumber(positions.getStartPosition(unit, result));
+            String name = type.getSimpleName() + "." + methodName;
+            findings.add(new Finding(line, line, line, name, "", true));
+        }
+    }
+
     private static Set<String> inspectSource(String source, String label, Set<String> previous, List<Finding> findings, boolean pr) throws Exception {
         JavaFileObject file = new SimpleJavaFileObject(URI.create("string:///Source.java"), JavaFileObject.Kind.SOURCE) {
 
@@ -201,6 +278,10 @@ class CheckJavaParameters {
             JavacTask parser = (JavacTask) compiler.getTask(null, manager, diagnostics, List.of("-proc:none"), null, List.of(file));
             for (CompilationUnitTree unit : parser.parse()) {
                 SourcePositions positions = Trees.instance(parser).getSourcePositions();
+                if (pr && previous != null) {
+                    inspectReturns(unit, positions, findings);
+                }
+
                 for (Tree declaration : unit.getTypeDecls()) {
                     if (declaration instanceof ClassTree type) {
                         inspectType(type, "", unit, positions, previous, signatures, findings, pr);
@@ -255,7 +336,8 @@ class CheckJavaParameters {
             seen.add(path);
             checked++;
             List<Finding> findings = new ArrayList<>();
-            Set<String> previous = entry[0].startsWith(":100") && oldPath.endsWith(".java") ? inspect(entry[2], oldPath, null, findings, pr) : Set.of();
+            boolean hadJavaSource = entry[0].startsWith(":100") && oldPath.endsWith(".java");
+            Set<String> previous = hadJavaSource ? inspect(entry[2], oldPath, null, findings, pr) : Set.of();
             if (worktree) {
                 Path file = Path.of(path);
                 if (!Files.isRegularFile(file)) {

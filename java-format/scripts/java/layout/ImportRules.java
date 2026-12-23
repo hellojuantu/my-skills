@@ -53,6 +53,7 @@ public class ImportRules {
                 return 5;
             }
         }
+
         return 2;
     }
 

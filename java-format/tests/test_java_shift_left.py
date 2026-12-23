@@ -27,6 +27,28 @@ class ChangeScopeTests(unittest.TestCase):
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         return result.stdout
 
+    def test_ignored_private_return_on_unchanged_signature(self):
+        name = "Checkout.java"
+        source = """public class Checkout {
+    private long checkoutExpiresAt() {
+        return 1L;
+    }
+
+    public void validate() {
+        System.out.println(checkoutExpiresAt());
+    }
+}
+"""
+        write_and_commit(self.repo, name, source)
+        path = self.write(name, source.replace("System.out.println(checkoutExpiresAt());", "checkoutExpiresAt();"))
+        warning = "Checkout.checkoutExpiresAt: return value is never used"
+        self.assertIn(warning, self.check(0, "--file", name))
+        path.write_text(source.replace("System.out.println", "checkoutExpiresAt(); System.out.println"))
+        self.assertNotIn(warning, self.check(0))
+        path.write_text(source.replace("System.out.println(checkoutExpiresAt());",
+                                       "checkoutExpiresAt(); java.util.function.LongSupplier getter = this::checkoutExpiresAt;"))
+        self.assertNotIn(warning, self.check(0))
+
     def test_only_selected_file_even_when_another_untracked_file_does_not_parse(self):
         self.write("Unfinished.java", "public class Unfinished {")
         name = "module with spaces/src/main/java/Quote.java"

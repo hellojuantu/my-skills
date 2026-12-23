@@ -51,7 +51,7 @@ def parse_mapper(source):
     parser.StartElementHandler = start
     parser.EndElementHandler = end
     parser.CharacterDataHandler = builder.data
-    parser.Parse(source)
+    parser.Parse(source, True)
     return builder.close(), spans
 
 
