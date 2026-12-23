@@ -60,7 +60,7 @@ abstract class order_service {
     public void Process() {}
 }
 class Failure extends RuntimeException {}
-interface Orders { public abstract int count(); }
+interface Orders { abstract int count(); }
 class OrderDTO { boolean isPaid = false; }
 class Handler { public void handle() {
 """ + "    run();\n" * 80 + "} }"
@@ -178,7 +178,8 @@ abstract class BaseMapper { abstract int size(); }
         rules = scan(source)
         self.assertEqual(rules.count("abstract-contract"), 2)
         self.assertEqual(rules.count("mapper-param"), 2)
-        self.assertIn("empty-interface-default", rules)
+        self.assertIn("mapper-method-body", rules)
+        self.assertNotIn("empty-interface-default", rules)
         self.assertNotIn("abstract-contract", scan(source, changed={3, 6}))
         self.assertEqual(scan(source, changed={7, 8}).count("abstract-contract"), 2)
 

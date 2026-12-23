@@ -79,10 +79,11 @@ def inspection_findings(repo, report, additions):
     return findings
 
 
-def report_inspections(findings):
+def report_inspections(findings, *, whole=False):
     failed = False
     for error, message in findings.values():
         failed |= error
         print(("Error: " if error else "Warning: ") + message)
-    print(f"IDEA findings on changed lines: {len(findings)}")
+    scope = "all lines" if whole else "changed lines"
+    print(f"IDEA findings on {scope}: {len(findings)}")
     return failed

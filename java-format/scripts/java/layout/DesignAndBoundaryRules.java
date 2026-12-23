@@ -121,17 +121,6 @@ public class DesignAndBoundaryRules {
         candidates.forEach((name, field) -> ctx.reportSingle("unused-private-field", field, "No direct reference to private field '" + name + "'. Check framework use before removal."));
     }
 
-    public static void checkMethodAccess(LayoutContext ctx, ClassTree owner, MethodTree method) {
-        if (owner.getKind() == Tree.Kind.INTERFACE || owner.getKind() == Tree.Kind.ANNOTATION_TYPE) {
-            return;
-        }
-
-        Set<Modifier> flags = method.getModifiers().getFlags();
-        if (!flags.contains(Modifier.PUBLIC) && !flags.contains(Modifier.PRIVATE) && !flags.contains(Modifier.PROTECTED)) {
-            ctx.reportSingle("method-access", method.getReturnType(), "Declare public, protected or private on method '" + method.getName() + "'.");
-        }
-    }
-
     public static void checkNestedModel(LayoutContext ctx, ClassTree owner, ClassTree nested) {
         if (isNestedModel(owner, nested)) {
             ctx.reportDeclarationLine(nested, "nested-model", "Move this data type to its own top-level model file.");
@@ -271,7 +260,9 @@ public class DesignAndBoundaryRules {
 
         boolean defaultMethod = method.getModifiers().getFlags().contains(Modifier.DEFAULT);
         boolean inInterface = owner != null && owner.getKind() == Tree.Kind.INTERFACE;
-        if (defaultMethod && inInterface && emptyBody(body)) {
+        if (inInterface && ctx.isMyBatisMapper(owner)) {
+            ctx.reportSingle("mapper-method-body", method, "Keep MyBatis mapper method '" + method.getName() + "' abstract. Move its implementation to the caller or service.");
+        } else if (defaultMethod && inInterface && emptyBody(body)) {
             ctx.reportSingle("empty-interface-default", method, "Empty default method '" + method.getName()
                 + "'. Declare it without a body and implement it explicitly in each implementing class, or supply a shared implementation.");
         }

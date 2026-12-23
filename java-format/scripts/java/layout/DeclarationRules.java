@@ -4,6 +4,7 @@ import java.util.regex.Pattern;
 
 import javax.lang.model.element.Modifier;
 
+import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ImportTree;
@@ -20,6 +21,8 @@ public class DeclarationRules extends TreePathScanner<Void, Void> {
     private static final Pattern CONSTANT = Pattern.compile("[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*");
 
     private static final Set<String> TESTS = Set.of("Test", "ParameterizedTest", "RepeatedTest", "TestFactory", "TestTemplate");
+
+    private static final Set<String> LIFECYCLE = Set.of("BeforeEach", "AfterEach", "BeforeAll", "AfterAll", "Before", "After", "BeforeClass", "AfterClass");
 
     private final LayoutContext ctx;
 
@@ -135,8 +138,8 @@ public class DeclarationRules extends TreePathScanner<Void, Void> {
 
         Tree owner = getCurrentPath().getParentPath().getLeaf();
         Set<Modifier> flags = method.getModifiers().getFlags();
-        if (owner.getKind() == Tree.Kind.INTERFACE && (flags.contains(Modifier.PUBLIC) || flags.contains(Modifier.ABSTRACT))) {
-            ctx.reportStart("interface-modifier", method, "Omit redundant public or abstract on interface methods.");
+        if (owner instanceof ClassTree type) {
+            checkAccess(type, method, flags);
         }
 
         if (method.getBody() == null && requiresContract(owner, flags) && trees.getDocComment(getCurrentPath()) == null) {
@@ -151,6 +154,77 @@ public class DeclarationRules extends TreePathScanner<Void, Void> {
         }
 
         return super.visitMethod(method, unused);
+    }
+
+    private void checkAccess(ClassTree owner, MethodTree method, Set<Modifier> flags) {
+        if (owner.getKind() == Tree.Kind.ANNOTATION_TYPE) {
+            return;
+        }
+
+        if (owner.getKind() == Tree.Kind.INTERFACE) {
+            if (flags.contains(Modifier.PUBLIC)) {
+                ctx.reportSingle("interface-public", method.getModifiers(), "Omit redundant public on interface method '" + method.getName() + "'.");
+            } else if (flags.contains(Modifier.ABSTRACT)) {
+                ctx.reportStart("interface-modifier", method, "Omit redundant abstract on interface methods.");
+            }
+
+            return;
+        }
+
+        if (flags.contains(Modifier.PUBLIC) || flags.contains(Modifier.PRIVATE) || flags.contains(Modifier.PROTECTED)) {
+            return;
+        }
+
+        if (method.getReturnType() == null) {
+            checkConstructorAccess(owner, method);
+            return;
+        }
+
+        String message = "Declare public, protected or private on method '" + method.getName() + "'.";
+        ctx.reportSingle("method-access", method.getReturnType(), message);
+        if (!isTest(method) && !LayoutContext.annotated(method.getModifiers(), LIFECYCLE)) {
+            ctx.reportSingle("test-helper-access", method.getReturnType(), message);
+        }
+    }
+
+    private void checkConstructorAccess(ClassTree owner, MethodTree method) {
+        boolean enumeration = owner.getKind() == Tree.Kind.ENUM;
+        if (!enumeration && intentionalPackageAccess(method)) {
+            return;
+        }
+
+        String access = enumeration ? "private" : "public, protected or private";
+        if (method.getBody() == null) {
+            return;
+        }
+
+        long start = ctx.start(method);
+        long end = ctx.start(method.getBody());
+        if (start < 0 || end < start) {
+            return;
+        }
+
+        String header = ctx.getSource().substring((int) start, (int) end);
+        String name = owner.getSimpleName().toString();
+        java.util.regex.Matcher declaration = Pattern.compile(Pattern.quote(name) + "\\s*(?:\\(|$)").matcher(header);
+        long position = declaration.find() ? start + declaration.start() : start;
+        ctx.reportRange("constructor-access", position, position + 1, "Declare " + access + " on constructor '" + name + "'.");
+    }
+
+    private static boolean intentionalPackageAccess(MethodTree method) {
+        for (AnnotationTree annotation : method.getModifiers().getAnnotations()) {
+            String name = annotation.getAnnotationType().toString();
+            if (!name.equals("SuppressWarnings") && !name.equals("java.lang.SuppressWarnings")) {
+                continue;
+            }
+
+            String arguments = annotation.getArguments().toString();
+            if (arguments.contains("\"constructor-access\"")) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     @Override

@@ -10,6 +10,7 @@ import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
+import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.SourcePositions;
 
@@ -58,12 +59,47 @@ public class LayoutContext {
             return true;
         }
 
-        boolean mybatisImport = unit.getImports().stream().anyMatch(i -> i.getQualifiedIdentifier().toString().startsWith("org.apache.ibatis."));
-        if (mybatisImport) {
+        if (importsMyBatis(unit)) {
             return true;
         }
 
         return unit.getTypeDecls().stream().anyMatch(t -> t instanceof ClassTree c && c.getSimpleName().toString().endsWith("Mapper"));
+    }
+
+    public boolean isMyBatisMapper(ClassTree type) {
+        if (type.getKind() != Tree.Kind.INTERFACE) {
+            return false;
+        }
+
+        boolean mapStruct = hasImport(unit, "org.mapstruct.Mapper") || hasImport(unit, "org.mapstruct.*");
+        for (AnnotationTree annotation : type.getModifiers().getAnnotations()) {
+            String name = annotation.getAnnotationType().toString();
+            if (name.equals("org.mapstruct.Mapper") || (name.equals("Mapper") && mapStruct)) {
+                return false;
+            }
+
+            if (name.equals("Mapper") || name.equals("org.apache.ibatis.annotations.Mapper")) {
+                return true;
+            }
+        }
+
+        String plus = "com.baomidou.mybatisplus.core.mapper.";
+        boolean importedBase = hasImport(unit, plus + "BaseMapper") || hasImport(unit, plus + "*");
+        for (Tree base : type.getImplementsClause()) {
+            Tree rawType = base instanceof ParameterizedTypeTree generic ? generic.getType() : base;
+            String raw = rawType.toString();
+            if (raw.equals(plus + "BaseMapper") || (importedBase && raw.equals("BaseMapper"))) {
+                return true;
+            }
+        }
+
+        String name = type.getSimpleName().toString();
+        boolean mapperPackage = (packageName + ".").contains(".mapper.");
+        return name.endsWith("Mapper") && (mapperPackage || importsMyBatis(unit));
+    }
+
+    private static boolean importsMyBatis(CompilationUnitTree unit) {
+        return unit.getImports().stream().anyMatch(i -> i.getQualifiedIdentifier().toString().startsWith("org.apache.ibatis."));
     }
 
     private static boolean hasImport(CompilationUnitTree unit, String qualified) {
@@ -135,7 +171,7 @@ public class LayoutContext {
         reportRange(rule, start(startTree), end(endTree), detail);
     }
 
-    private void reportRange(String rule, long startPos, long endPos, String detail) {
+    public void reportRange(String rule, long startPos, long endPos, String detail) {
         if (startPos >= 0 && endPos > startPos) {
             String suffix = detail == null ? "" : ":" + detail;
             System.out.println(sourceFile + ":" + rule + ":" + line(startPos) + ":" + line(endPos - 1) + suffix);

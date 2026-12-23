@@ -195,7 +195,7 @@ def print_format_diff(sources, previews):
                 print("\n\\ No newline at end of file")
 
 
-def report_qualifier_wraps(repo, sources, additions):
+def report_qualifier_wraps(repo, sources, additions, *, whole=False):
     try:
         profile_name, label, previews = format_snapshots(repo, sources)
     except FormatterUnavailable as error:
@@ -205,6 +205,8 @@ def report_qualifier_wraps(repo, sources, additions):
         print(error)
         return True
 
+    scope = "all lines" if whole else "changed lines"
+    action = "Format code" if whole else "Format changed code"
     wrap_findings = []
     drift_findings = []
     for path, source in sources.items():
@@ -220,12 +222,12 @@ def report_qualifier_wraps(repo, sources, additions):
                 if line_no in break_lines:
                     continue
                 drift_findings.append(
-                    f"{path}:{line_no}: Format changed code with project {label} (got: {sample[:80]!r}, expected: {expected[:80]!r})."
+                    f"{path}:{line_no}: {action} with project {label} (got: {sample[:80]!r}, expected: {expected[:80]!r})."
                 )
 
     print(
         f"{profile_name} preview ({label}) covered all {len(sources)} Java files "
-        f"({len(wrap_findings)} qualifier breaks, {len(drift_findings)} format diffs on changed lines)"
+        f"({len(wrap_findings)} qualifier breaks, {len(drift_findings)} format diffs on {scope})"
     )
     for finding in wrap_findings:
         print(finding)

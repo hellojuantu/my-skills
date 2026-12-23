@@ -92,7 +92,6 @@ public class LayoutScanner extends TreeScanner<Void, Void> {
             }
 
             if (member instanceof MethodTree method && method.getReturnType() != null) {
-                DesignAndBoundaryRules.checkMethodAccess(ctx, tree, method);
                 DesignAndBoundaryRules.checkMapperParameters(ctx, tree, method);
                 String name = method.getName().toString();
                 localMethods.put(name, localMethods.containsKey(name) ? null : method);

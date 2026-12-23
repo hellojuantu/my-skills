@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Check Java and MyBatis changes in the working tree, index, or a commit range."""
+"""Lint Java and MyBatis XML. Default: changes against HEAD, including untracked files."""
 
 import argparse
 from dataclasses import dataclass
 import hashlib
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -56,6 +57,7 @@ SUGGESTIONS = TEST_SUGGESTIONS | {
     "nested-condition-call", "compound-comparison", "argument-conversion", "mixed-logic", "deep-nesting",
 }
 TEAM_RULES = {
+    "interface-public", "constructor-access", "test-helper-access", "mapper-method-body",
     "sneaky-throws", "final-class", "public-class", "log-error-throwable", "negated-helper",
     "start-cleanup", "test-resource-path", "inverted-boolean", "resolve-name",
     "complex-argument", "mixed-arguments", "complex-ternary", "boolean-flags", "empty-interface-default",
@@ -355,7 +357,7 @@ def layout_findings(sources, additions, deleted_gaps, before_sources=None, *, pr
 
         if rule in TEAM_RULES:
             first, last = bounds
-            in_scope = rule != "test-resource-path" or is_test_java(path)
+            in_scope = rule not in {"test-resource-path", "test-helper-access"} or is_test_java(path)
             if in_scope and changed_region(first, last, changed, deleted):
                 yield rule, f"{path}:{first}: {detail}"
             continue
@@ -545,7 +547,32 @@ class Changes:
     patch: str
 
 
+def read_worktree(repo, suffix, paths):
+    names = git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", *paths)
+    sources = {}
+    for name in sorted(set(names.split("\0"))):
+        path = repo / name
+        if name.endswith(suffix) and path.is_file() and path.resolve() == path:
+            sources[name] = path.read_text(encoding="utf-8", errors="replace")
+    lines = {name: range(1, len(source.splitlines()) + 1) for name, source in sources.items()}
+    return Changes(sources, lines, {}, "")
+
+
+def worktree_whitespace(sources):
+    for path, source in sources.items():
+        lines = source.splitlines()
+        for number, line in enumerate(lines, 1):
+            if line.endswith((" ", "\t")):
+                yield f"{path}:{number}: trailing whitespace."
+            if " \t" in line[:len(line) - len(line.lstrip(" \t"))]:
+                yield f"{path}:{number}: space before tab in indent."
+        if lines and not lines[-1].strip():
+            yield f"{path}:{len(lines)}: blank line at EOF."
+
+
 def read_changes(repo, revision, tip, suffix, paths):
+    if revision is None:
+        return read_worktree(repo, suffix, paths)
     patch = git(repo, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
                 "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", *revision, "--", *paths)
     additions, gaps = java_diff_lines(patch, suffix)
@@ -571,8 +598,30 @@ def report_handbook(changes, checker):
                 print(f"Warning: {path}:{line}: {message} [{rule}]")
 
 
+def excluded_paths(repo, tip, extra):
+    name = ".java-format-ignore"
+    config = repo / name
+    if tip is None:
+        content = config.read_text(encoding="utf-8") if config.is_file() and not config.is_symlink() else ""
+    elif tip:
+        content = git_show_map(repo, tip, [name]).get(name, "")
+    else:
+        content = git(repo, "show", ":" + name) if git(repo, "ls-files", "--", name) else ""
+
+    entries = [line.strip() for line in content.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    exclusions = []
+    for entry in [*entries, *extra]:
+        path = Path(entry)
+        if path.is_absolute() or not path.parts or ".." in path.parts:
+            raise ValueError(f"Expected a repository-relative exclusion: {entry}")
+        exclusions.append(":(top,exclude,literal)" + path.as_posix())
+    return exclusions
+
+
 def check_changes(repo, args):
-    if args.base:
+    if args.all:
+        base, tip, revision, runner = None, None, None, ["--all"]
+    elif args.base:
         base, tip = pr_range(repo, args.base, args.head or "HEAD")
         revision = [f"{base}..{tip}"]
         runner = ["--between", base, tip]
@@ -585,13 +634,14 @@ def check_changes(repo, args):
         base, tip = "HEAD", None
         revision, runner = ["HEAD"], ["--worktree"]
 
+    allowed = (".java", ".xml", ".sql") if args.mysql else (".java", ".xml")
     selected = []
     for name in args.file:
         path = (repo / name).resolve()
         if args.format_preview and path.suffix != ".java":
             raise ValueError(f"--format-preview requires a Java source: {name}")
-        if not path.is_relative_to(repo) or path.suffix not in ({".java", ".xml", ".sql"} if args.mysql else {".java", ".xml"}):
-            raise ValueError(f"Expected a Java or XML file inside {repo}: {name}")
+        if not path.is_relative_to(repo) or path.suffix not in allowed:
+            raise ValueError(f"Expected {', '.join(allowed)} inside {repo}: {name}")
         relative = path.relative_to(repo).as_posix()
         spec = ":(literal)" + relative
         if tip is None and not path.is_file():
@@ -600,26 +650,33 @@ def check_changes(repo, args):
             raise ValueError(f"File not in index: {name}")
         if tip and not git(repo, "ls-tree", "-r", "--name-only", tip, "--", spec):
             raise ValueError(f"File not found at {tip}: {name}")
+        if args.all and (repo / name).is_symlink():
+            continue
         selected.append(relative)
 
     if args.format_preview:
         report_format_preview(repo, selected)
         return 0
 
-    selected = [":(literal)" + path for path in selected]
+    exclusions = excluded_paths(repo, tip, args.exclude)
 
-    java_paths = [p for p in selected if p.endswith(".java")] if selected else ["*.java"]
-    xml_paths = [p for p in selected if p.endswith(".xml")] if selected else ["*.xml"]
+    def paths_for(suffix):
+        paths = [":(literal)" + path for path in selected if path.endswith(suffix)] if args.file else ["*" + suffix]
+        return paths + exclusions if paths else []
+
+    java_paths = paths_for(".java")
+    xml_paths = paths_for(".xml")
     changes = read_changes(repo, revision, tip, ".java", java_paths) if java_paths else None
     files = sorted(changes.sources) if changes else []
-    if tip is None and java_paths:
+    if tip is None and java_paths and not args.all:
         files = changed_java_files(repo, java_paths)
-    print(f"Changed Java files ({len(files)})")
+    label = "All Java files" if args.all else "Changed Java files"
+    print(f"{label} ({len(files)})")
     for path in files:
         print(f"  {path}")
     failed = False
     if args.mysql:
-        sql_paths = [p for p in selected if p.endswith(".sql")] if selected else ["*.sql"]
+        sql_paths = paths_for(".sql")
         if sql_paths:
             sql = read_changes(repo, revision, tip, ".sql", sql_paths)
             report_handbook(sql, lambda path, source: mysql_findings(source))
@@ -634,50 +691,104 @@ def check_changes(repo, args):
 
     sources = changes.sources
     additions = changes.additions
-    failed |= report_check("Java diff whitespace", ["git", "diff", "--check", *revision, "--", *java_paths], repo)
+    if args.all:
+        failed |= report_findings("Java whitespace", list(worktree_whitespace(sources)))
+    else:
+        failed |= report_check("Java diff whitespace", ["git", "diff", "--check", *revision, "--", *java_paths], repo)
     failed |= report_findings("Wrapped calls", violations_in_sources(sources, changes.patch, additions))
     before = git_show_map(repo, base, sorted(sources)) if base else {}
     inspections = {}
+    if args.no_idea:
+        print("IDEA inspections skipped: --no-idea.")
+    elif tip is not None:
+        print("IDEA inspections skipped: staged and commit snapshots use source checks only.")
+    elif not (args.idea_report or args.idea_profile):
+        if (repo / ".idea").is_dir():
+            args.idea_profile = Path(__file__).with_name("idea-default.xml")
+        else:
+            print("IDEA inspections skipped: no .idea project.")
     if args.idea_report:
         inspections = inspection_findings(repo, args.idea_report, additions)
     elif args.idea_profile:
-        inspections = inspect_project(repo, args.idea_profile, additions)
+        print(f"Running IDEA inspections with {args.idea_profile}", flush=True)
+        try:
+            inspections = inspect_project(repo, args.idea_profile, additions)
+        except (RuntimeError, ValueError, OSError) as error:
+            print(f"IDEA review incomplete: {error}", file=sys.stderr)
+            inspections = None
     layout = list(layout_findings(sources, additions, changes.deleted_gaps, before_sources=before,
-                                  pr_mode=tip is not None, inspections=inspections,
+                                  pr_mode=tip is not None, inspections=inspections or {},
                                   whole_messages=tip is None and not selected))
     failed |= report_layout_sections(layout)
     failed |= check_parameters(repo, [*runner, "--", *java_paths], additions, changes.deleted_gaps)
-    failed |= report_qualifier_wraps(repo, sources, additions)
+    failed |= report_qualifier_wraps(repo, sources, additions, whole=args.all)
+    if inspections is None:
+        return 2
     if args.idea_report or args.idea_profile:
-        failed |= report_inspections(inspections)
+        failed |= report_inspections(inspections, whole=args.all)
     return int(failed)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", type=Path, default=Path.cwd())
-    scope = parser.add_mutually_exclusive_group()
+    parser = argparse.ArgumentParser(
+        prog="python3 " + shlex.quote(str(Path(__file__).absolute())),
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Examples
+  %(prog)s --all --file src/Main.java
+  %(prog)s --format-preview --file src/Main.java
+  %(prog)s --base origin/main --exclude vendor
+
+Requires Git, Python 3.10+ and JDK 17+. Exit codes: 0 passed (warnings allowed)
+or preview produced, 1 failed checks, 2 incomplete review or invalid arguments.""")
+    parser.add_argument("--repo", type=Path, default=Path.cwd(), help="Git repository (default: current directory).")
+    scope = parser.add_argument_group("Scope (choose one)").add_mutually_exclusive_group()
+    scope.add_argument("--all", action="store_true",
+                       help="Check every line of tracked and non-ignored untracked working-tree files. Skip deletions and symlinks.")
+    scope.add_argument("--staged", action="store_true", help="Lint only changes staged in the Git index.")
+    scope.add_argument("--base", metavar="REF", help="Lint commits from the merge base with REF to HEAD or --head.")
     scope.add_argument("--format-preview", action="store_true",
-                       help="Show the full formatting diff for each --file Java source in the working tree without writing.")
-    scope.add_argument("--base", help="Check committed changes from the merge base with this ref.")
-    scope.add_argument("--staged", action="store_true", help="Read staged content only.")
-    parser.add_argument("--head", help="With --base, check this commit instead of HEAD.")
-    parser.add_argument("--file", action="append", default=[], help="Limit changes to this repository-relative path. Repeat for more files.")
-    parser.add_argument("--mysql", action="store_true", help="Check changed MySQL .sql scripts for handbook conventions.")
-    parser.add_argument("--single-table", action="store_true", help="Reject JOIN and subqueries in all changed MyBatis mappers.")
-    idea = parser.add_mutually_exclusive_group()
-    idea.add_argument("--idea-profile", type=Path, help="Run IDEA offline with this inspection profile on a trusted project.")
-    idea.add_argument("--idea-report", type=Path, help="Include changed lines from an IDEA inspection XML file or directory.")
+                       help="Require Java --file paths. Show a read-only full Eclipse diff with spacing fixes. No lint or exclusions.")
+    parser.add_argument("--head", metavar="REF", help="Override HEAD for --base only.")
+    parser.add_argument("--file", action="append", default=[], metavar="PATH",
+                        help="Select a file inside the repo by repo-relative or absolute path. Repeatable. Only --all and --format-preview select whole files.")
+    lint = parser.add_argument_group(
+        "Lint filters",
+        "Read .java-format-ignore at the repo root in the selected snapshot.\n"
+        "One literal repo-relative path per line. No globs. Blank lines and # comments\n"
+        "are ignored. Exclusions also apply to explicit --file paths during lint.")
+    lint.add_argument("--exclude", action="append", default=[], metavar="PATH",
+                      help="Skip an additional repo-relative file or directory. Repeatable.")
+    lint.add_argument("--mysql", action="store_true", help="Include MySQL .sql files (warnings only).")
+    lint.add_argument("--single-table", action="store_true", help="Reject JOINs and subqueries in all mappers (default: Pay only).")
+    idea = parser.add_argument_group(
+        "IDEA inspections (working-tree Java lint only)",
+        "Projects with .idea run idea-default.xml automatically.\n"
+        "Launcher order: IDEA_INSPECT, inspect.sh on PATH, then IntelliJ IDEA.app on macOS.\n"
+        "In-scope IDEA errors fail lint. A missing or failed launcher returns 2 after\n"
+        "source checks. Preview never runs IDEA.").add_mutually_exclusive_group()
+    idea.add_argument("--no-idea", action="store_true", help="Skip IDEA for untrusted projects or source-only lint.")
+    idea.add_argument("--idea-profile", type=Path, metavar="XML", help="Run IDEA with a custom inspection profile.")
+    idea.add_argument("--idea-report", type=Path, metavar="PATH",
+                      help="Read an XML report or directory from this working tree instead of launching IDEA.")
+    parser.add_argument_group(
+        "Eclipse formatter",
+        "Profile order: .idea/eclipseCodeFormatter.xml, codeformat.xml, then\n"
+        "../.idea/eclipseCodeFormatter.xml.\n"
+        "Set CC_ECLIPSE_FORMATTER_JAR to override the JAR.\n"
+        "If unavailable, lint skips formatting and --format-preview exits 2.")
     args = parser.parse_args()
     if args.format_preview:
         if not args.file:
             parser.error("--format-preview requires one or more Java --file paths")
+        if args.exclude:
+            parser.error("--exclude applies to lint only")
         if args.idea_report or args.idea_profile or args.single_table or args.mysql:
             parser.error("--format-preview cannot run inspections or mapper checks")
     if args.head is not None and args.base is None:
         parser.error("--head requires --base")
     if (args.idea_report or args.idea_profile) and (args.staged or args.base):
-        parser.error("IDEA inspections require the working tree used to produce the report")
+        parser.error("--idea-profile and --idea-report require working-tree lint")
     try:
         repo = Path(git(args.repo, "rev-parse", "--show-toplevel").strip()).resolve()
         return check_changes(repo, args)

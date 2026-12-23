@@ -548,15 +548,15 @@ public class ReaderTest {
     }
 """
         new_methods = """
-    File relative() {
+    private File relative() {
         return new File("src/test/resources/new.txt");
     }
 
-    String root() {
+    private String root() {
         return System.getProperty("user.dir");
     }
 
-    Object classpath() {
+    private Object classpath() {
         return getClass().getResource("/new.txt") + System.getProperty("java.io.tmpdir");
     }
 """

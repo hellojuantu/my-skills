@@ -1,9 +1,12 @@
+import os
+import shlex
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from test_java_format_integration import git, init_repo, run_format, write_and_commit
+from test_java_format_integration import FORMAT_SCRIPT, git, init_repo, run_format, write_and_commit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from check_java_format import layout_findings
@@ -26,6 +29,129 @@ class ChangeScopeTests(unittest.TestCase):
         result = run_format(self.repo, *map(str, args))
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         return result.stdout
+
+    def test_help_explains_scope_and_exit_codes(self):
+        output = self.check(0, "--help")
+        examples = output.split("Examples\n")[1].split("\n\n")[0].splitlines()
+        self.assertEqual(len(examples), 3)
+        for example in examples:
+            self.assertEqual(shlex.split(example)[:2], ["python3", str(FORMAT_SCRIPT)])
+        help_text = " ".join(output.split())
+        for term in ("--all --file", "--format-preview --file", "--staged", "--base", "--head",
+                     "--exclude", ".java-format-ignore", "--mysql", "--single-table",
+                     "--idea-profile", "--idea-report", "--no-idea", "IDEA_INSPECT",
+                     "--repo", "CC_ECLIPSE_FORMATTER_JAR", "codeformat.xml", "../.idea/eclipseCodeFormatter.xml",
+                     "failed launcher returns 2",
+                     "0 passed", "1 failed", "2 incomplete"):
+            self.assertIn(term, help_text)
+
+    def test_help_preserves_percent_and_spaces_in_script_path(self):
+        folder = self.repo / "100% ready"
+        folder.symlink_to(FORMAT_SCRIPT.parent, target_is_directory=True)
+        script = folder / FORMAT_SCRIPT.name
+        with patch("test_java_format_integration.FORMAT_SCRIPT", script):
+            output = self.check(0, "--help")
+        example = output.split("Examples\n")[1].splitlines()[0]
+        self.assertEqual(shlex.split(example)[:2], ["python3", str(script)])
+
+    def test_preview_rejects_lint_filters_and_inspections(self):
+        for options in (["--exclude", "vendor"], ["--mysql"], ["--single-table"],
+                        ["--idea-profile", "profile.xml"], ["--idea-report", "report.xml"]):
+            with self.subTest(options=options):
+                result = run_format(self.repo, "--format-preview", "--file", "Demo.java", *options)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("error:", result.stderr)
+
+    def test_all_includes_unchanged_sources_and_respects_file_scope(self):
+        java = "src/main/java/Old.java"
+        write_and_commit(self.repo, java, "public class Old { private void run(int unused) {} }  \n")
+        write_and_commit(self.repo, "OrderMapper.xml", '<mapper namespace="orders"><select>SELECT ${field} FROM orders</select></mapper>\n')
+        write_and_commit(self.repo, "orders.sql", "SELECT * FROM orders;\n")
+        self.assertIn("Changed Java files (0)", self.check(0))
+        report = self.write("report.xml", """<problems><problem><file>src/main/java/Old.java</file><line>1</line>
+<problem_class severity="ERROR" id="Demo">Existing error</problem_class></problem></problems>""")
+        output = self.check(1, "--all", "--mysql", "--idea-report", report)
+        for expected in ("All Java files (1)", "trailing whitespace", "unused parameter 'unused'",
+                         "[mapper-substitution]", "[select-star]", "[Demo]", "IDEA findings on all lines: 1"):
+            self.assertIn(expected, output)
+        limited = self.check(1, "--all", "--file", java)
+        self.assertIn("unused parameter 'unused'", limited)
+        self.assertNotIn("[mapper-substitution]", limited)
+
+    def test_all_reads_current_nonignored_files_without_head(self):
+        with TemporaryDirectory() as directory:
+            self.repo = init_repo(Path(directory))
+            self.write(".gitignore", "Ignored.java\n")
+            self.write("Ignored.java", "invalid java")
+            self.write("Removed.java", "invalid java")
+            staged = self.write("Staged.java", "invalid java")
+            git(self.repo, "add", "Staged.java", "Removed.java")
+            (self.repo / "Removed.java").unlink()
+            staged.write_text("public class Staged {}\n")
+            self.write("with space/New.java", "public class New {}\n")
+            (self.repo / "Link.java").symlink_to(staged)
+            output = self.check(0, "--all")
+            self.assertIn("All Java files (2)", output)
+            self.assertIn("with space/New.java", output)
+            self.assertIn("Staged.java", output)
+            linked = self.check(0, "--all", "--file", "Link.java")
+            self.assertIn("All Java files (0)", linked)
+            for flag in ("--staged", "--format-preview", "--base", "--head"):
+                self.check(2, "--all", flag, *(["HEAD"] if flag in ("--base", "--head") else []))
+
+    def test_exclusions_apply_to_all_lint_inputs(self):
+        write_and_commit(self.repo, ".java-format-ignore", "# vendored files\npstack/\n")
+        self.write("pstack/Old.java", "public class Old { private void run(int unused) {} }\n")
+        self.write("pstack/OrderMapper.xml", '<mapper namespace="orders"><select>SELECT ${field} FROM orders</select></mapper>\n')
+        self.write("pstack/orders.sql", "SELECT * FROM orders;\n")
+        self.write("copy/pstack/Old.java", "public class Old {}\n")
+        self.write("other/Bad.java", "invalid java")
+        report = self.write("report.xml", """<problems><problem><file>pstack/Old.java</file><line>1</line>
+<problem_class severity="ERROR" id="Demo">Excluded</problem_class></problem></problems>""")
+        git(self.repo, "add", ".")
+        for scope in ([], ["--all"], ["--staged"]):
+            idea = [] if "--staged" in scope else ["--idea-report", report]
+            output = self.check(0, *scope, "--mysql", "--exclude", "other", *idea)
+            self.assertIn("  copy/pstack/Old.java", output)
+            for excluded in ("  pstack/Old.java", "[Demo]", "[mapper-substitution]", "[select-star]", "unused parameter"):
+                self.assertNotIn(excluded, output)
+        self.check(2, "--all", "--exclude", "../outside")
+
+    def test_default_idea_worktree(self):
+        name = "src/main/java/Queue.java"
+        self.write(name, "public class Queue { public int submit() { return 1; } }\n")
+        launcher = self.write("inspect.sh", """#!/bin/sh
+set -eu
+grep -q 'class="UnusedReturnValue".*level="WARNING"' "$2"
+grep -q 'class="DivideByZero".*level="ERROR"' "$2"
+grep -q 'class="SlowListContainsAll".*level="WARNING"' "$2"
+cat > "$3/UnusedReturnValue.xml" <<'XML'
+<problems><problem><file>src/main/java/Queue.java</file><line>1</line>
+<problem_class severity="WARNING" id="UnusedReturnValue">Unused result</problem_class>
+<description>Return value of the method is never used</description></problem></problems>
+XML
+if [ -f emit-error ]; then
+    cat > "$3/DivideByZero.xml" <<'XML'
+<problems><problem><file>src/main/java/Queue.java</file><line>1</line>
+<problem_class severity="ERROR" id="DivideByZero">Division by zero</problem_class></problem></problems>
+XML
+fi
+""")
+        launcher.chmod(0o755)
+        with patch.dict(os.environ, IDEA_INSPECT=str(launcher)):
+            self.assertIn("no .idea project", self.check(0))
+            (self.repo / ".idea").mkdir()
+            self.assertIn("[UnusedReturnValue]", self.check(0, "--file", name))
+            self.assertIn("[UnusedReturnValue]", self.check(0))
+            self.assertNotIn("[UnusedReturnValue]", self.check(0, "--no-idea"))
+            git(self.repo, "add", name)
+            self.assertNotIn("[UnusedReturnValue]", self.check(0, "--staged"))
+            (self.repo / "emit-error").touch()
+            output = self.check(1)
+            self.assertIn(f"Error: {name}:1: [DivideByZero] Division by zero", output)
+            self.assertIn(f"Warning: {name}:1: [UnusedReturnValue]", output)
+            launcher.write_text("#!/bin/sh\nexit 1\n")
+            self.check(2)
 
     def test_ignored_private_return_on_unchanged_signature(self):
         name = "Checkout.java"

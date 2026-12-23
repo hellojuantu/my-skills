@@ -46,7 +46,7 @@ public class CheckJavaParameters {
         } else if (mode.size() == 3 && mode.get(0).equals("--between")) {
             command = new ArrayList<>(List.of("diff", commit(mode.get(1)), commit(mode.get(2))));
         } else {
-            throw new IllegalArgumentException("Usage: java CheckJavaParameters.java [--worktree | --commit REF | --between BASE TIP] [-- PATH...]");
+            throw new IllegalArgumentException("Usage: java CheckJavaParameters.java [--all | --worktree | --commit REF | --between BASE TIP] [-- PATH...]");
         }
 
         command.addAll(List.of("--raw", "-z", "--no-abbrev", "--find-renames", "--diff-filter=AMRT", "--"));
@@ -321,7 +321,8 @@ public class CheckJavaParameters {
         List<String> mode = separator < 0 ? args : args.subList(0, separator);
         boolean worktree = mode.size() == 1 && mode.get(0).equals("--worktree");
 
-        String[] fields = git(diffArguments(args)).split("\0");
+        boolean all = mode.equals(List.of("--all"));
+        String[] fields = all ? new String[0] : git(diffArguments(args)).split("\0");
         int checked = 0;
         int count = 0;
         Set<String> seen = new HashSet<>();
@@ -340,7 +341,7 @@ public class CheckJavaParameters {
             Set<String> previous = hadJavaSource ? inspect(entry[2], oldPath, null, findings, pr) : Set.of();
             if (worktree) {
                 Path file = Path.of(path);
-                if (!Files.isRegularFile(file)) {
+                if (!Files.isRegularFile(file) || !file.toRealPath().equals(file.toAbsolutePath())) {
                     continue;
                 }
 
@@ -353,17 +354,22 @@ public class CheckJavaParameters {
             count += findings.size();
         }
 
-        if (worktree) {
-            List<String> paths = new ArrayList<>(List.of("ls-files", "--others", "--exclude-standard", "-z", "--"));
+        if (worktree || all) {
+            List<String> paths = new ArrayList<>(List.of("ls-files", "--others", "--exclude-standard", "-z"));
+            if (all) {
+                paths.add("--cached");
+            }
+
+            paths.add("--");
             paths.addAll(separator < 0 ? List.of("*.java") : args.subList(separator + 1, args.size()));
-            String[] untracked = git(paths).split("\0");
-            for (String path : untracked) {
-                if (!path.endsWith(".java") || seen.contains(path)) {
+            String[] candidates = git(paths).split("\0");
+            for (String path : candidates) {
+                if (!path.endsWith(".java") || !seen.add(path)) {
                     continue;
                 }
 
                 Path file = Path.of(path);
-                if (!Files.isRegularFile(file)) {
+                if (!Files.isRegularFile(file) || !file.toRealPath().equals(file.toAbsolutePath())) {
                     continue;
                 }
 
@@ -379,7 +385,7 @@ public class CheckJavaParameters {
             return 0;
         }
 
-        System.out.println("Checked " + checked + " changed Java file(s); " + count + " unused parameter(s).");
+        System.out.println("Checked " + checked + " Java file(s); " + count + " unused parameter(s).");
         return count == 0 ? 0 : 1;
     }
 
