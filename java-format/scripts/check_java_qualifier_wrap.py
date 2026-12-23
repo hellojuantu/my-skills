@@ -141,11 +141,14 @@ def format_profile_label(repo, profile_path, profile_name):
     return f"{display} [{profile_name}]"
 
 
-def report_qualifier_wraps(repo, files, additions=None, *, sources=None, require_tool=True):
+class FormatterUnavailable(RuntimeError):
+    pass
+
+
+def format_snapshots(repo, sources):
     resolved = resolve_formatter_config(repo)
     if resolved is None:
-        print("Formatter preview unavailable (no codeformat.xml or .idea/eclipseCodeFormatter.xml found for this project)")
-        return False
+        raise FormatterUnavailable("Formatter preview unavailable (no codeformat.xml or .idea/eclipseCodeFormatter.xml found for this project)")
 
     profile, profile_name = resolved
     label = format_profile_label(repo, profile, profile_name)
@@ -153,23 +156,17 @@ def report_qualifier_wraps(repo, files, additions=None, *, sources=None, require
     bundled_java = Path("/Applications/IntelliJ IDEA.app/Contents/jbr/Contents/Home/bin/java")
     java = str(bundled_java) if bundled_java.is_file() else shutil.which("java")
     if jar is None or not jar.is_file() or java is None:
-        print(f"{profile_name} preview ({label}) unavailable (requires Java and IntelliJ Eclipse Formatter; set CC_ECLIPSE_FORMATTER_JAR)")
-        return bool(require_tool)
+        raise FormatterUnavailable(f"{profile_name} preview ({label}) unavailable (requires Java and IntelliJ Eclipse Formatter; set CC_ECLIPSE_FORMATTER_JAR)")
 
     runner = Path(__file__).with_name("JavaFormatPreview.java")
     with TemporaryDirectory() as directory:
         out_dir = Path(directory) / "out"
         out_dir.mkdir()
-        if sources is not None:
-            in_dir = Path(directory) / "in"
-            in_dir.mkdir()
-            input_paths = []
-            for index, path in enumerate(files):
-                snapshot = in_dir / f"{index}.java"
-                snapshot.write_text(sources[path], encoding="utf-8")
-                input_paths.append(str(snapshot))
-        else:
-            input_paths = list(files)
+        input_paths = []
+        for index, source in enumerate(sources.values()):
+            snapshot = Path(directory) / f"{index}.java"
+            snapshot.write_bytes(source.encode("utf-8"))
+            input_paths.append(str(snapshot))
 
         result = subprocess.run(
             [java, "-cp", str(jar), str(runner), "--profile", profile_name, str(profile), str(out_dir), *input_paths],
@@ -178,35 +175,62 @@ def report_qualifier_wraps(repo, files, additions=None, *, sources=None, require
             text=True,
         )
         if result.returncode:
-            print(f"{profile_name} preview ({label}) failed")
-            print(result.stderr.rstrip())
-            return True
+            raise RuntimeError(f"{profile_name} preview ({label}) failed\n{result.stderr.rstrip()}")
+        previews = {path: (out_dir / f"{index}.java").read_bytes().decode("utf-8")
+                    for index, path in enumerate(sources)}
+        return profile_name, label, previews
 
-        wrap_findings = []
-        drift_findings = []
-        for index, path in enumerate(files):
-            source = sources[path] if sources is not None else (Path(repo) / path).read_text(encoding="utf-8")
-            preview = (out_dir / f"{index}.java").read_text(encoding="utf-8")
-            break_lines = set()
-            for source_line, preview_line, access in qualifier_breaks(source, preview):
-                if source_line:
-                    break_lines.add(source_line)
-                location = f"{path}:{source_line}" if source_line else f"{path} (preview line {preview_line})"
-                wrap_findings.append(f"{location}: Keep the qualifier with its member: {access}")
-            if additions and path in additions:
-                for line_no, sample, expected in format_drift_hunks(source, preview, additions[path]):
-                    if line_no in break_lines:
-                        continue
-                    drift_findings.append(
-                        f"{path}:{line_no}: Format changed code with project {label} (got: {sample[:80]!r}, expected: {expected[:80]!r})."
-                    )
 
-        print(
-            f"{profile_name} preview ({label}) covered all {len(files)} Java files "
-            f"({len(wrap_findings)} qualifier breaks, {len(drift_findings)} format diffs on changed lines)"
-        )
-        for finding in wrap_findings:
-            print(finding)
-        for finding in drift_findings:
-            print(finding)
-        return bool(wrap_findings or drift_findings)
+def report_format_preview(repo, files):
+    sources = {path: (repo / path).read_bytes().decode("utf-8") for path in files}
+    _, label, previews = format_snapshots(repo, sources)
+    print(f"Read-only Eclipse formatter preview ({label})")
+    for path, source in sources.items():
+        preview = previews[path]
+        if source == preview:
+            print(f"Unchanged: {path}")
+            continue
+        for line in difflib.unified_diff(source.splitlines(True), preview.splitlines(True),
+                                         fromfile=f"a/{path}", tofile=f"b/{path}"):
+            print(line, end="")
+            if not line.endswith("\n"):
+                print("\n\\ No newline at end of file")
+
+
+def report_qualifier_wraps(repo, sources, additions):
+    try:
+        profile_name, label, previews = format_snapshots(repo, sources)
+    except FormatterUnavailable as error:
+        print(error)
+        return False
+    except RuntimeError as error:
+        print(error)
+        return True
+
+    wrap_findings = []
+    drift_findings = []
+    for path, source in sources.items():
+        preview = previews[path]
+        break_lines = set()
+        for source_line, preview_line, access in qualifier_breaks(source, preview):
+            if source_line:
+                break_lines.add(source_line)
+            location = f"{path}:{source_line}" if source_line else f"{path} (preview line {preview_line})"
+            wrap_findings.append(f"{location}: Keep the qualifier with its member: {access}")
+        if additions and path in additions:
+            for line_no, sample, expected in format_drift_hunks(source, preview, additions[path]):
+                if line_no in break_lines:
+                    continue
+                drift_findings.append(
+                    f"{path}:{line_no}: Format changed code with project {label} (got: {sample[:80]!r}, expected: {expected[:80]!r})."
+                )
+
+    print(
+        f"{profile_name} preview ({label}) covered all {len(sources)} Java files "
+        f"({len(wrap_findings)} qualifier breaks, {len(drift_findings)} format diffs on changed lines)"
+    )
+    for finding in wrap_findings:
+        print(finding)
+    for finding in drift_findings:
+        print(finding)
+    return bool(wrap_findings or drift_findings)

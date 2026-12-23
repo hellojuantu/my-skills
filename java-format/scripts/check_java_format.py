@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 from check_java_call_wrap import violations_in_sources
 from check_java_inspections import inspect_project, inspection_findings, report_inspections
-from check_java_qualifier_wrap import report_qualifier_wraps
+from check_java_qualifier_wrap import report_format_preview, report_qualifier_wraps
 from check_mybatis import mapper_comparison_lines, mapper_findings
 from git_diff import git, java_diff_lines, pr_range
 
@@ -36,10 +36,10 @@ IDIOM_RULES = {"var-local", "empty-catch", "diamond", "debug-output"}
 MAIN_RULES = {
     "java-sql", "nested-model", "json-body", "raw-request-body", "action-dispatch-endpoint",
     "static-object-mapper", "service-test-hook", "scattered-guards", "boolean-flag-overload", "long-method",
-    "mapper-param", "validate-fo", "long-suffix", "resource-field",
+    "mapper-param", "validate-fo", "long-suffix", "resource-field", "method-access",
 }
 SUGGESTIONS = {
-    "logger-lombok", "field-final", "constructor-lombok", "json-key", "json-tree-api",
+    "logger-lombok", "field-final", "unused-private-field", "constructor-lombok", "json-key", "json-tree-api",
     "string-enum", "complex-condition",
 }
 TEAM_RULES = {
@@ -478,6 +478,8 @@ def check_changes(repo, args):
     selected = []
     for name in args.file:
         path = (repo / name).resolve()
+        if args.format_preview and path.suffix != ".java":
+            raise ValueError(f"--format-preview requires a Java source: {name}")
         if not path.is_relative_to(repo) or path.suffix not in {".java", ".xml"}:
             raise ValueError(f"Expected a Java or XML file inside {repo}: {name}")
         relative = path.relative_to(repo).as_posix()
@@ -488,7 +490,13 @@ def check_changes(repo, args):
             raise ValueError(f"File not in index: {name}")
         if tip and not git(repo, "ls-tree", "-r", "--name-only", tip, "--", spec):
             raise ValueError(f"File not found at {tip}: {name}")
-        selected.append(spec)
+        selected.append(relative)
+
+    if args.format_preview:
+        report_format_preview(repo, selected)
+        return 0
+
+    selected = [":(literal)" + path for path in selected]
 
     java_paths = [p for p in selected if p.endswith(".java")] if selected else ["*.java"]
     xml_paths = [p for p in selected if p.endswith(".xml")] if selected else ["*.xml"]
@@ -523,7 +531,7 @@ def check_changes(repo, args):
                                   whole_messages=tip is None and not selected))
     failed |= report_layout_sections(layout)
     failed |= check_parameters(repo, [*runner, "--", *java_paths], additions, changes.deleted_gaps)
-    failed |= report_qualifier_wraps(repo, list(sources), additions=additions, sources=sources, require_tool=False)
+    failed |= report_qualifier_wraps(repo, sources, additions)
     if args.idea_report or args.idea_profile:
         failed |= report_inspections(inspections)
     return int(failed)
@@ -533,6 +541,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--format-preview", action="store_true",
+                       help="Show the full formatting diff for each --file Java source in the working tree without writing.")
     scope.add_argument("--base", help="Check committed changes from the merge base with this ref.")
     scope.add_argument("--staged", action="store_true", help="Read staged content only.")
     parser.add_argument("--head", help="With --base, check this commit instead of HEAD.")
@@ -542,6 +552,11 @@ def main():
     idea.add_argument("--idea-profile", type=Path, help="Run IDEA offline with this inspection profile on a trusted project.")
     idea.add_argument("--idea-report", type=Path, help="Include changed lines from an IDEA inspection XML file or directory.")
     args = parser.parse_args()
+    if args.format_preview:
+        if not args.file:
+            parser.error("--format-preview requires one or more Java --file paths")
+        if args.idea_report or args.idea_profile or args.single_table:
+            parser.error("--format-preview cannot run inspections or mapper checks")
     if args.head is not None and args.base is None:
         parser.error("--head requires --base")
     if (args.idea_report or args.idea_profile) and (args.staged or args.base):

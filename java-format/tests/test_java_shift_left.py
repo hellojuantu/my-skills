@@ -148,6 +148,39 @@ class JavaRuleTests(unittest.TestCase):
         return [(rule, int(detail.split(":")[1])) for rule, detail in
                 layout_findings({path: source}, {path: lines or range(1, 100)}, {})]
 
+    def test_method_visibility(self):
+        source = """public class LicenseHistoryQuery {
+    @Deprecated
+    PayAdminPageVO<PayLicenseRecordDO> current(LicenseSearchFO search) { return null; }
+    private void load() {}
+    protected void attach() {}
+    public void list() {}
+    static int count() { return 0; }
+    LicenseHistoryQuery() {}
+}
+interface Mapper { void select(); }
+@interface Marker { String value(); }
+"""
+        self.assertEqual([3, 7], [line for rule, line in self.findings(source) if rule == "method-access"])
+        self.assertFalse(self.findings(source, lines={4}))
+        self.assertNotIn(("method-access", 7), self.findings(source, "src/test/java/Test.java"))
+
+    def test_unused_private_field_skips_framework_and_generated_accessors(self):
+        source = """public class Catalog {
+    private LicenseManifest unused;
+    private LicenseManifest releases;
+    @JsonProperty private String code;
+    private static final long serialVersionUID = 1L;
+    public Object current() { return this.releases; }
+}
+@Getter
+class Config {
+    private LicenseManifest releases;
+}
+"""
+        self.assertEqual([2], [line for rule, line in self.findings(source) if rule == "unused-private-field"])
+        self.assertNotIn(("unused-private-field", 2), self.findings(source, lines={3}))
+
     def test_models_sql_and_fixed_json(self):
         source = '''public interface ContractMapper {
     @Getter @Setter class ContractLimit {

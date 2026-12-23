@@ -466,7 +466,7 @@ final class Writer {
         }
     }
 
-    void check(String text) {
+    public void check(String text) {
         if (!StringUtils.isBlank(text)) {
             log.error("Text is set");
         }
@@ -564,7 +564,7 @@ public class ReaderTest {
 
 public class Paths {
 
-    String root() {
+    public String root() {
         return System.getProperty("user.dir") + "/src/test/resources";
     }
 }
@@ -695,7 +695,7 @@ public class RedisSocketReplicator {
         return resolveHost;
     }
 
-    void resolveHost(String value) {
+    public void resolveHost(String value) {
     }
 
     @Override
@@ -721,7 +721,7 @@ public class RedisSocketReplicator {
             first_call = lines.index("        if (!reconnectUnlessStopped(first)) {") + 1
             reply_call = lines.index("        if (!reconnectUnlessStopped(reply)) {") + 1
             variable = lines.index("        String resolveHost = path.toString();") + 1
-            named = lines.index("    void resolveHost(String value) {") + 1
+            named = lines.index("    public void resolveHost(String value) {") + 1
             nested = lines.index("    class ResolveTarget {") + 1
             inverted = "Calls to boolean method 'reconnectUnlessStopped()' are always inverted"
             path = "src/main/java/demo/RedisSocketReplicator.java"

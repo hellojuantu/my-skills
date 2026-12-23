@@ -37,7 +37,9 @@ class JavaFormatPreview {
         for (int i = argIndex + 2; i < args.length; i++) {
             Path path = Path.of(args[i]);
             String source = Files.readString(path);
-            TextEdit edit = formatter.format(CodeFormatter.K_COMPILATION_UNIT | CodeFormatter.F_INCLUDE_COMMENTS, source, 0, source.length(), 0, "\n");
+            String separator = source.contains("\r\n") ? "\r\n" : "\n";
+            TextEdit edit = formatter.format(CodeFormatter.K_COMPILATION_UNIT | CodeFormatter.F_INCLUDE_COMMENTS,
+                source, 0, source.length(), 0, separator);
             if (edit == null) {
                 throw new IllegalArgumentException("Cannot format " + path);
             }

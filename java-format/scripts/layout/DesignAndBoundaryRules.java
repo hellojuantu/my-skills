@@ -85,6 +85,52 @@ public class DesignAndBoundaryRules {
         }
     }
 
+    public static void checkUnusedFields(LayoutContext ctx, ClassTree owner) {
+        if (owner.getKind() != Tree.Kind.CLASS || LayoutContext.annotated(owner.getModifiers(), DATA_MODEL_ANNOT)
+            || LayoutContext.annotated(owner.getModifiers(), SKIP_CTOR_ANNOT)) {
+            return;
+        }
+
+        Map<String, VariableTree> candidates = new LinkedHashMap<>();
+        for (Tree member : owner.getMembers()) {
+            if (member instanceof VariableTree field && field.getModifiers().getFlags().contains(Modifier.PRIVATE)
+                && field.getModifiers().getAnnotations().isEmpty() && !field.getName().contentEquals("serialVersionUID")) {
+                candidates.put(field.getName().toString(), field);
+            }
+        }
+
+        if (candidates.isEmpty()) {
+            return;
+        }
+
+        new TreeScanner<Void, Void>() {
+
+            @Override
+            public Void visitIdentifier(IdentifierTree tree, Void unused) {
+                candidates.remove(tree.getName().toString());
+                return null;
+            }
+
+            @Override
+            public Void visitMemberSelect(MemberSelectTree tree, Void unused) {
+                candidates.remove(tree.getIdentifier().toString());
+                return super.visitMemberSelect(tree, unused);
+            }
+        }.scan(ctx.getUnit(), null);
+        candidates.forEach((name, field) -> ctx.reportSingle("unused-private-field", field, "No direct reference to private field '" + name + "'. Check framework use before removal."));
+    }
+
+    public static void checkMethodAccess(LayoutContext ctx, ClassTree owner, MethodTree method) {
+        if (owner.getKind() == Tree.Kind.INTERFACE || owner.getKind() == Tree.Kind.ANNOTATION_TYPE) {
+            return;
+        }
+
+        Set<Modifier> flags = method.getModifiers().getFlags();
+        if (!flags.contains(Modifier.PUBLIC) && !flags.contains(Modifier.PRIVATE) && !flags.contains(Modifier.PROTECTED)) {
+            ctx.reportSingle("method-access", method.getReturnType(), "Declare public, protected or private on method '" + method.getName() + "'.");
+        }
+    }
+
     public static void checkNestedModel(LayoutContext ctx, ClassTree owner, ClassTree nested) {
         if (isNestedModel(owner, nested)) {
             ctx.reportDeclarationLine(nested, "nested-model", "Move this data type to its own top-level model file.");

@@ -410,6 +410,56 @@ public class DocDemo {
             resolved_idea = cjqw.resolve_formatter_config(repo_a)
             self.assertEqual((custom_xml.resolve(), "custom-profile"), resolved_idea)
 
+    def test_format_preview_includes_old_lines_and_clean_files_without_writing(self):
+        sys.path.insert(0, str(SCRIPTS))
+        from check_java_qualifier_wrap import eclipse_jar
+
+        if not (jar := eclipse_jar()) or not jar.is_file():
+            self.skipTest("IntelliJ Eclipse Formatter jar not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_repo(Path(tmp))
+            (repo / "codeformat.xml").write_text(
+                '<profiles><profile name="test"><setting id="org.eclipse.jdt.core.formatter.tabulation.char" '
+                'value="space"/></profile></profiles>')
+            source = ("public class Demo {\n    public int oldValue() {\n        return  1;\n    }\n\n"
+                      "    public int newValue() {\n        return 2;\n    }\n}\n")
+            write_and_commit(repo, "Demo.java", source)
+            write_and_commit(repo, "Other.java", "public class Other {  }")
+            path = repo / "Demo.java"
+            path.write_text(source.replace("return 2", "return  3"))
+            git(repo, "add", "Demo.java")
+            path.write_text(source.replace("return 2", "return  4"))
+            before = [f.read_bytes() for f in (path, repo / "Other.java", repo / ".git/index")]
+            res = run_format(repo, "--format-preview", "--file", str(path), "--file", "Other.java")
+            self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+            for line in ("--- a/Demo.java", "+++ b/Other.java", "-        return  1;", "+        return 1;",
+                         "-        return  4;", "+        return 4;", r"\ No newline at end of file"):
+                self.assertIn(line, res.stdout.splitlines())
+            self.assertEqual(before, [f.read_bytes() for f in (path, repo / "Other.java", repo / ".git/index")])
+            subprocess.run(["git", "apply", "--check", "-"], cwd=repo, input=res.stdout, text=True, check=True)
+
+            path.write_bytes(source.replace("\n", "\r\n").encode())
+            patch = subprocess.check_output([sys.executable, str(FORMAT_SCRIPT), "--repo", str(repo),
+                                             "--format-preview", "--file", "Demo.java"])
+            self.assertIn(b"+        return 1;\r\n", patch)
+            self.assertNotIn(b"-public class Demo", patch)
+            subprocess.run(["git", "apply", "--check", "-"], cwd=repo, input=patch, check=True)
+
+    def test_format_preview_requires_java_files_and_formatter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = init_repo(Path(tmp))
+            (repo / "Demo.java").write_text("public class Demo {}")
+            (repo / "Mapper.xml").write_text("<mapper/>")
+            for args in ((), ("--file", "Mapper.xml"), ("--file", "Demo.java", "--staged"),
+                         ("--file", "Demo.java", "--base", "HEAD"), ("--file", "Demo.java", "--idea-report", "x")):
+                res = run_format(repo, "--format-preview", *args)
+                self.assertEqual(2, res.returncode)
+                self.assertIn("--format-preview", res.stderr)
+            res = run_format(repo, "--format-preview", "--file", "Demo.java")
+            self.assertEqual(2, res.returncode)
+            self.assertIn("preview unavailable", res.stderr)
+
     def test_project_codeformat_flags_changed_line_format_drift_only(self):
         sys.path.insert(0, str(SCRIPTS))
         import check_java_qualifier_wrap as cjqw
@@ -454,7 +504,7 @@ public class DocDemo {
             bad = (
                 "package com.example;\n\n"
                 "public class LogDemo {\n\n"
-                "    void run(Exception e) {\n"
+                "    public void run(Exception e) {\n"
                 '        log.error("De-replay flag clean failed", e);\n'
                 '        log.error("De-replay flag clean failed.msg:{}", e, ExceptionUtils.getRootCauseMessage(e));\n'
                 "    }\n"
@@ -471,7 +521,7 @@ public class DocDemo {
             good = (
                 "package com.example;\n\n"
                 "public class LogDemo {\n\n"
-                "    void run(Exception e) {\n"
+                "    public void run(Exception e) {\n"
                 '        log.error("De-replay flag clean failed.msg:{}", ExceptionUtils.getRootCauseMessage(e), e);\n'
                 "    }\n"
                 "}\n"

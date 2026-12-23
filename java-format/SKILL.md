@@ -5,29 +5,28 @@ description: Lint changed Java and MyBatis XML as you edit, before commit, or in
 
 # Review Java and MyBatis changes
 
-Use Python 3.10+ and JDK 17+. Run `python3` with the absolute path to [scripts/check_java_format.py](scripts/check_java_format.py) from the Java Git repository or pass `--repo DIR`.
+Run `python3` with the absolute path to [check_java_format.py](scripts/check_java_format.py) from the Java Git repository or pass `--repo DIR`. Use Python 3.10+ and JDK 17+.
+
+## Format with IDEA
+
+For a standalone Java `format` request, run `--format-preview --file PATH` for the working tree. Repeat `--file` for additional targets. Show the full Eclipse formatter diff, including changes outside the edited lines, and confirm the scope before applying formatting. If IDEA uses a different formatter or the preview is unavailable, obtain an IDEA preview before proceeding.
+
+For each confirmed file, clear the selection and run IDEA **Reformat Code** on the **whole file**. Limit formatting to a selection or changed lines only when explicitly requested.
 
 ## Review the current changes
 
-- After editing a file, run `--file PATH` with a repository-relative or absolute path. Repeat the flag for related files to filter the diff.
-- After a batch, run without scope flags to review tracked changes and untracked files together.
-- Before a commit, run `--staged` to check the Git index, including partially staged files. Leave the user's staging choices intact.
-- For a PR, use `--base REF` and optionally `--head REF`. The checker starts at the merge base and defaults to `HEAD`.
-- Pass `--single-table` to reject joins and nested queries in MyBatis mappers outside Pay.
+- After edits, repeat `--file PATH` for related files. Omit scope flags to review the whole batch, including untracked files.
+- Before committing, use `--staged` and preserve partial staging.
+- For a PR, use `--base REF` and optionally `--head REF`.
+- Add `--single-table` when the single-table policy also applies outside Pay.
 
-Report failures separately from advisory warnings. Exit code 1 means a check failed. Exit code 2 means the tool could not complete the review. The checker installs no Git hooks.
+## Review findings
 
-Treat a standalone `format` request as read-only. Show the files, selections, and proposed diff before IDEA **Reformat Code** or a separate formatting pass. Apply only the confirmed scope.
+Report failures separately from warnings. Distinguish failed checks (exit 1) from an incomplete review (exit 2).
 
-## Irreducible review checks
-
-- Advisory warnings (`Warning: ...`) do not fail exit status. Check framework writes, dynamic JSON keys, and external contracts before editing.
+- Before acting on warnings, check framework reads and writes, dynamic JSON keys, and external contracts.
 - For a new standalone MyBatis `resultMap` with no prior mapping or sibling owning `*Mapper.xml`, verify the persisted columns against the table schema manually.
 
 ## Include IDEA findings
 
-Include IDEA inspections in working-tree reviews on trusted projects. Pass `--idea-profile PROFILE.xml` to run [offline inspections](scripts/check_java_inspections.py) with `inspect.sh` (set `IDEA_INSPECT` to select the launcher), or pass `--idea-report PATH` to import a fresh offline XML file or directory. The checker reports findings on changed Java lines and fails on IDEA errors.
-
-The formatter preview reads the project's IDEA Eclipse Formatter settings or `codeformat.xml`, then the parent workspace settings. Other checks still run when the preview is unavailable.
-
-Run `python3 -m unittest discover -s java-format/tests` from the skills repository to test the checker.
+For working-tree reviews on trusted projects, use `--idea-profile PROFILE.xml` to run offline inspections or `--idea-report PATH` to import a fresh XML report or directory from the same working tree. Set `IDEA_INSPECT` to select the `inspect.sh` launcher.
