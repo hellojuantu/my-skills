@@ -7,7 +7,8 @@ from textwrap import indent
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from check_java_format import BLOCK_GAP_MESSAGES, layout_findings, space_statements
-from check_java_qualifier_wrap import eclipse_jar, qualifier_breaks
+from check_java_call_wrap import violations_in_sources
+from check_java_qualifier_wrap import eclipse_jar, format_snapshots, qualifier_breaks
 from test_java_format_integration import init_repo, run_format
 
 
@@ -67,36 +68,66 @@ class StatementSpacingTest(unittest.TestCase):
             self.assertEqual(space_statements(sources), expected)
             self.assertCountEqual(gaps(sources), [] if separator == "\n\n" else list(sources))
 
-    def test_long_arguments_wrap_without_comments_and_leave_one_blank_line(self):
+    def formatter_repo(self):
         if not (jar := eclipse_jar()) or not jar.is_file():
             self.skipTest("IntelliJ Eclipse Formatter jar not installed")
 
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = init_repo(Path(tmp))
-            (repo / "codeformat.xml").write_text(
-                '<profiles><profile name="test"><setting id="org.eclipse.jdt.core.formatter.lineSplit" '
-                'value="180"/><setting id="org.eclipse.jdt.core.formatter.alignment_for_arguments_in_method_invocation" '
-                'value="0"/><setting id="org.eclipse.jdt.core.formatter.alignment_for_arguments_in_allocation_expression" '
-                'value="84"/></profile></profiles>')
-            args = ["--format-preview"]
-            files = []
-            for name in ("Call", "New", "Declaration", "Assignment", "Compound"):
-                statement = " ".join(BLOCKS[name].split())
-                path = repo / f"{name}.java"
-                path.write_text(example(name, statement + "\nupdate();"))
-                args.extend(["--file", path.name])
-                files.append(path)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo = init_repo(Path(tmp.name))
+        (repo / "codeformat.xml").write_text(
+            '<profiles><profile name="test"><setting id="org.eclipse.jdt.core.formatter.lineSplit" '
+            'value="180"/><setting id="org.eclipse.jdt.core.formatter.alignment_for_arguments_in_method_invocation" '
+            'value="0"/><setting id="org.eclipse.jdt.core.formatter.alignment_for_arguments_in_allocation_expression" '
+            'value="84"/></profile></profiles>')
+        return repo
 
-            result = run_format(repo, *args)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            subprocess.run(["git", "apply", "-"], cwd=repo, input=result.stdout, text=True, check=True)
-            for path in files:
-                with self.subTest(path=path.name):
-                    body = path.read_text().split("status) {\n", 1)[1]
-                    self.assertNotIn("//", body)
-                    self.assertFalse(list(qualifier_breaks(body, body)))
-                    self.assertIn("\n", body.split(";", 1)[0])
-                    self.assertRegex(body, r";\n\n[ \t]+update\(\);")
+    def test_nested_argument_layout_survives_reformat_with_markers(self):
+        repo = self.formatter_repo()
+        call = """affectedRows += applyBatch( //
+    new RowBatchContext( //
+        rowChangeEventType, //
+        changedRowDataList, //
+        sourceDatabaseName, //
+        sourceSchemaName, //
+        sourceTableName, //
+        sourceColumnDefinitions, //
+        targetColumnDefinitions, //
+        primaryKeyColumns //
+    ), //
+    targetMappingProvider //
+);"""
+        wrapped = example("Demo", call + "\n\nupdate();")
+        plain = wrapped.replace(" //", "")
+        _, _, first = format_snapshots(repo, {"Plain.java": plain, "Demo.java": wrapped})
+        self.assertIn("primaryKeyColumns), targetMappingProvider);", first["Plain.java"])
+        actual = first["Demo.java"]
+        self.assertEqual([line.strip() for line in wrapped.splitlines()], [line.strip() for line in actual.splitlines()])
+        touched = {"Demo.java": range(1, len(actual.splitlines()) + 1)}
+        self.assertEqual(violations_in_sources({"Demo.java": actual}, "", touched), [])
+        self.assertEqual(format_snapshots(repo, first)[2], first)
+
+    def test_long_arguments_wrap_without_comments_and_leave_one_blank_line(self):
+        repo = self.formatter_repo()
+        args = ["--format-preview"]
+        files = []
+        for name in ("Call", "New", "Declaration", "Assignment", "Compound"):
+            statement = " ".join(BLOCKS[name].split())
+            path = repo / f"{name}.java"
+            path.write_text(example(name, statement + "\nupdate();"))
+            args.extend(["--file", path.name])
+            files.append(path)
+
+        result = run_format(repo, *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        subprocess.run(["git", "apply", "-"], cwd=repo, input=result.stdout, text=True, check=True)
+        for path in files:
+            with self.subTest(path=path.name):
+                body = path.read_text().split("status) {\n", 1)[1]
+                self.assertNotIn("//", body)
+                self.assertFalse(list(qualifier_breaks(body, body)))
+                self.assertIn("\n", body.split(";", 1)[0])
+                self.assertRegex(body, r";\n\n[ \t]+update\(\);")
 
     def test_comments_nested_blocks_and_crlf(self):
         body = "if (ready) {\n    while (ready) {\n        run();\n    }\n    // Next step\n    next();\n} /* end\n   of branch */\nupdate();"
