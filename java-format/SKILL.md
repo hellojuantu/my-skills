@@ -5,7 +5,7 @@ description: Lint Java and MyBatis XML, review IDEA findings, or preview and app
 
 # Review the current changes
 
-Run [check_java_format.py](scripts/check_java_format.py) with `--help` for scope and options. Pass `--no-idea` on untrusted projects. Preserve partial staging.
+Run [check_java_format.py](scripts/check_java_format.py) with `--help` for scope and options.
 
 Before removing apparently unused code, check framework bindings, dynamic JSON keys and external callers. Verify standalone MyBatis result maps against the schema when no prior mapping or owning mapper exists.
 

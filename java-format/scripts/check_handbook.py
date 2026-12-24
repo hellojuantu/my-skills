@@ -85,14 +85,18 @@ def definitions(body):
     yield start, body[start:]
 
 
-def table_findings(text, statement):
+def table_findings(text, statement, pay):
     table_line = text.count("\n", 0, statement.start(1)) + 1
     if not SQL_NAME.fullmatch(statement[1]):
         yield table_line, "table-name", "Use lowercase table names without repeated underscores."
     columns = set()
+    composite_key = False
     for offset, item in definitions(statement[2]):
         line = text.count("\n", 0, statement.start(2) + offset + len(item) - len(item.lstrip())) + 1
         item = item.strip()
+        if re.match(r"primary\s+key\s*\(\s*\w+\s*,", item, re.I):
+            composite_key = True
+            continue
         index = INDEX.match(item)
         if index:
             prefix = "uk_" if index[1] else "idx_"
@@ -110,14 +114,17 @@ def table_findings(text, statement):
         size = re.match(r"\w+\s+varchar\s*\(\s*(\d{1,10})\s*\)", item, re.I)
         if size and int(size[1]) > 5000:
             yield line, "wide-varchar", "Review storage for VARCHAR lengths above 5000."
-    missing = {"id", "create_time", "update_time"} - columns
+    required = {"gmt_create", "gmt_modified"} if pay else {"create_time", "update_time"}
+    if not (pay and composite_key):
+        required.add("id")
+    missing = required - columns
     if missing:
         yield table_line, "table-fields", "Check the table contract for " + ", ".join(sorted(missing)) + "."
 
 
-def mysql_findings(source):
+def mysql_findings(source, *, pay=False):
     text = SQL_TOKENS.sub(lambda m: m[0][1:-1] if m[0].startswith(chr(96)) else blank(m), source)
     for pattern, rule, message in MYSQL_RULES:
         yield from matches(text, pattern, rule, message)
     for statement in TABLE.finditer(text):
-        yield from table_findings(text, statement)
+        yield from table_findings(text, statement, pay)

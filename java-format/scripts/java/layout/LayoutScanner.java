@@ -38,10 +38,11 @@ public class LayoutScanner extends TreeScanner<Void, Void> {
 
     private static final Pattern    VAR_KEYWORD   = Pattern.compile("\\bvar\\b");
 
+    private static final Pattern    TABLE_DDL     = Pattern.compile("(?is)^\\s*(?:<script>\\s*)?(?:create|drop|alter|truncate)\\s+table\\s+");
+
     private static final Pattern    JAVA_SQL      = Pattern.compile(
         "(?is)^\\s*(?:<script>\\s*)?(?:select\\s+(?:(?:distinct\\s+)?[\\w.$\\x60*]+\\s*(?:[,(]|from\\b)|\\d+\\s*$|\\*)"
-        + "|(?:insert|replace)\\s+(?:ignore\\s+)?into\\s+[\\w\\x60]|delete\\s+from\\s+[\\w\\x60]|update\\s+[\\w.\\x60]+\\s+set\\s+"
-        + "|(?:create|drop|alter|truncate)\\s+table\\s+)");
+        + "|(?:insert|replace)\\s+(?:ignore\\s+)?into\\s+[\\w\\x60]|delete\\s+from\\s+[\\w\\x60]|update\\s+[\\w.\\x60]+\\s+set\\s+)");
 
     private final LayoutContext      ctx;
 
@@ -167,6 +168,20 @@ public class LayoutScanner extends TreeScanner<Void, Void> {
         }
     }
 
+    private boolean isMapperSql(String sql) {
+        if (JAVA_SQL.matcher(sql).find()) {
+            return true;
+        }
+
+        if (!TABLE_DDL.matcher(sql).find()) {
+            return false;
+        }
+
+        // Flyway owns schema changes. Keep checking DML and queries even in migrations.
+        ClassTree owner = owners.peek();
+        return owner == null || !ctx.isFlywayMigration(owner);
+    }
+
     @Override
     public Void visitLiteral(LiteralTree literal, Void unused) {
         if (literal.getKind() == Tree.Kind.LONG_LITERAL) {
@@ -176,7 +191,7 @@ public class LayoutScanner extends TreeScanner<Void, Void> {
             }
         }
 
-        if (ctx.isBusinessSql() && literal.getValue() instanceof String sql && JAVA_SQL.matcher(sql).find()) {
+        if (ctx.isBusinessSql() && literal.getValue() instanceof String sql && isMapperSql(sql)) {
             ctx.reportSingle("java-sql", literal, "Move this SQL statement to a MyBatis mapper XML file.");
         }
 

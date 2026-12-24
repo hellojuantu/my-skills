@@ -70,6 +70,23 @@ class ReadabilityTests(unittest.TestCase):
         self.assertEqual(warnings("if (a) { if (b) { class Local { void test() { if (c) { run(); } } } } }"), [])
         self.assertEqual(warnings("if (a) {\n if (b) {\n  if (c) {\n   run();\n  }\n }\n}", {6}), [])
 
+    def test_try_nesting(self):
+        body = """try (Input in = open()) {
+    while (ready) {
+        if (valid) {
+            try (Reader reader = read(in)) {
+                if (done) { return; }
+            }
+        }
+    }
+}"""
+        self.assertEqual(warnings(body), ["deep-nesting"])
+        self.assertEqual(warnings(body, {5}), ["deep-nesting"])
+        self.assertEqual(warnings(body, {7}), [])
+        self.assertEqual(warnings("if (a) { while (b) { try { run(); } finally { close(); } } }"), ["deep-nesting"])
+        self.assertEqual(warnings("try { run(); } catch (Exception e) { if (a) { log(e); } } finally { if (b) { close(); } }"), [])
+        self.assertEqual(warnings("try (A a = open(); B b = open()) { if (ok) { run(); } }"), [])
+
     def test_only_production_changes_warn(self):
         self.assertTrue(RULES <= SUGGESTIONS)
         body = "if (a || b && c) { work(); }"

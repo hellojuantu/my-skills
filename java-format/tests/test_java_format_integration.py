@@ -64,7 +64,7 @@ class JavaFormatIntegrationTests(unittest.TestCase):
             path = repo / name
             path.write_text(original.replace("        validate(order);\n", ""))
             git(repo, "add", name)
-            for args in (("--file", name), ("--staged",), ("--base", "HEAD~1")):
+            for args in (("--diff", "--file", name), ("--staged",), ("--base", "HEAD~1")):
                 if "--base" in args:
                     git(repo, "commit", "-m", "Remove validation")
                 result = run_format(repo, *args)
@@ -74,11 +74,11 @@ class JavaFormatIntegrationTests(unittest.TestCase):
 
             path.write_text(original.replace("validate(order);", "/* no-op */")
                             .replace("default void legacy() {}", "default void skip() { return; }"))
-            result = run_format(repo)
+            result = run_format(repo, "--diff")
             self.assertEqual(result.stdout.count("Empty default method"), 2, result.stdout)
             path.write_text(original.replace("default void validateCheckout(PayOrderDO order) {\n"
                                              "        validate(order);\n    }", "void validateCheckout(PayOrderDO order);"))
-            result = run_format(repo)
+            result = run_format(repo, "--diff")
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def test_clean_production_class_passes_worktree_and_pr(self):
@@ -289,7 +289,7 @@ public class Legacy {
 }
 """
             (repo / rel).write_text(after, encoding="utf-8")
-            res = run_format(repo)
+            res = run_format(repo, "--diff")
             self.assertEqual(1, res.returncode, res.stdout)
             self.assertIn("Field spacing passed", res.stdout)
             self.assertIn("Remove unused import 'java.util.Map'.", res.stdout)
@@ -562,7 +562,7 @@ public class DocDemo {
                 "package com.example;\n\npublic class DriftDemo {\n\n    public int run(int x) {\n        if(x > 0){\n            return x;\n        }\n\n        return 0;\n    }\n}\n",
                 encoding="utf-8",
             )
-            res = run_format(repo)
+            res = run_format(repo, "--diff")
             self.assertEqual(1, res.returncode, res.stdout + res.stderr)
             self.assertIn("canal-format preview (codeformat.xml [canal-format])", res.stdout)
             self.assertIn("Format changed code with project codeformat.xml [canal-format]", res.stdout)

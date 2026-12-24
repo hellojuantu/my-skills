@@ -107,7 +107,8 @@ class JavaLogInitialsTest(unittest.TestCase):
             source.write_text(old, encoding="utf-8")
             git("add", source.name)
             git("commit", "-q", "--no-gpg-sign", "-m", "Historical lowercase exception")
-            self.assertEqual(check("--file", source.name).returncode, 0)
+            self.assertEqual(check("--file", source.name).returncode, 1)
+            self.assertEqual(check("--diff", "--file", source.name).returncode, 0)
 
             other.write_text(old.replace("Example", "Untracked"), encoding="utf-8")
             result = check("--file", other.name)
@@ -115,7 +116,7 @@ class JavaLogInitialsTest(unittest.TestCase):
             self.assertIn("Untracked.java:3: Start the exception message with 'Redis' instead of 'redis'.", result.stdout)
 
             source.write_text(new, encoding="utf-8")
-            unstaged = check("--file", source.name)
+            unstaged = check("--diff", "--file", source.name)
             git("add", source.name)
             staged = check("--staged")
             git("commit", "-q", "--no-gpg-sign", "-m", "Add lowercase exception")

@@ -66,6 +66,16 @@ public class LayoutContext {
         return unit.getTypeDecls().stream().anyMatch(t -> t instanceof ClassTree c && c.getSimpleName().toString().endsWith("Mapper"));
     }
 
+    public boolean isFlywayMigration(ClassTree type) {
+        String base = String.valueOf(type.getExtendsClause());
+        String flyway = "org.flywaydb.core.api.migration.BaseJavaMigration";
+        if (!base.equals("BaseJavaMigration")) {
+            return base.equals(flyway);
+        }
+
+        return hasImport(unit, flyway) || hasImport(unit, "org.flywaydb.core.api.migration.*");
+    }
+
     public boolean isMyBatisMapper(ClassTree type) {
         if (type.getKind() != Tree.Kind.INTERFACE) {
             return false;

@@ -1,4 +1,4 @@
-"""Read IntelliJ IDEA offline inspection reports for the changed Java lines."""
+"""Read IntelliJ IDEA offline inspection reports for the selected source lines."""
 
 import os
 from pathlib import Path
@@ -71,7 +71,18 @@ def inspection_findings(repo, report, additions):
             if rule == "CanBeFinal" and problem.find("entry_point[@TYPE='field']") is not None:
                 rule = "FieldMayBeFinal"
                 message = f"Field '{field}' may be final."
-            key = (location, rule, field or message)
+            language = problem.findtext("language")
+            if language and (rule.startswith("Sql") or target.suffix == ".sql"):
+                message = f"{message} (IDEA language: {language})"
+            if rule == "FieldMayBeFinal" and field:
+                # Also used to suppress the equivalent source hint in layout_findings.
+                identity = field
+            else:
+                # One highlighted dependency can have several distinct transitive issues.
+                fingerprint = problem.find("fingerprint")
+                identity = (field, detail, language, problem.findtext("offset"), problem.findtext("length"),
+                            tuple(sorted(fingerprint.attrib.items())) if fingerprint is not None else ())
+            key = (location, rule, identity)
             if key not in findings or category.get("severity") == "ERROR":
                 findings[key] = (category.get("severity") == "ERROR", f"{location} [{rule}] {message}")
     if not valid and not (report / ".descriptions.xml").is_file():

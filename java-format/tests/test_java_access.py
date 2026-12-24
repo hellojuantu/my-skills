@@ -15,7 +15,7 @@ RULES = {"interface-public", "constructor-access", "test-helper-access", "mapper
 
 def findings(source, path=MAIN, changed=range(1, 100)):
     return [key for key, _ in layout_findings({path: source}, {path: changed}, {})
-            if key in RULES | {"interface-modifier", "empty-interface-default"}]
+            if key in RULES | {"interface-modifier", "enum-constructor-private", "empty-interface-default"}]
 
 
 class AccessTests(unittest.TestCase):
@@ -46,11 +46,43 @@ class AccessTests(unittest.TestCase):
 enum State { A; State() {} }
 enum Result { OK; private Result() {} }
 record Entry(int value) { Entry {} }
+record Pair(int value) { Pair() { this(0); } }
 class Empty {}
 """
-        self.assertEqual(findings(source), ["constructor-access"] * 4)
+        self.assertEqual(findings(source), ["constructor-access", "constructor-access", "enum-constructor-private", "constructor-access"])
         self.assertEqual(findings(source, TEST, {3}), ["constructor-access"])
-        self.assertFalse(findings(source, changed={2, 4, 5, 6, 7, 11, 13}))
+        self.assertFalse(findings(source, changed={2, 4, 5, 6, 7, 10, 12, 14}))
+
+    def test_record_constructor_overload_with_same_arity(self):
+        source = """record Entry(String value) {
+    Entry(java.lang.String value) { this.value = value; }
+    Entry(int value) { this(String.valueOf(value)); }
+    private Entry(long value) { this(String.valueOf(value)); }
+}
+record Count(int value) {
+    Count { if (value < 0) throw new IllegalArgumentException(); }
+    Count(String value) { this(Integer.parseInt(value)); }
+}
+"""
+        self.assertEqual(findings(source, changed={3}), ["constructor-access"])
+        self.assertEqual(findings(source, changed={8}), ["constructor-access"])
+        self.assertFalse(findings(source, changed={2, 4, 7}))
+
+    def test_record_constructor_visibility(self):
+        source = """public class Container {
+    public record Public(int id) { Public {} }
+    protected record Protected(int id) { Protected {} }
+    private record Private(int id) { Private {} }
+    record Entry(int id) {
+        Entry(String value) { this(Integer.parseInt(value)); }
+        protected Entry(long value) { this((int) value); }
+    }
+}
+"""
+        messages = [detail.split("Declare ")[1].split(" on constructor")[0]
+                    for key, detail in layout_findings({MAIN: source}, {MAIN: range(1, 11)}, {})
+                    if key == "constructor-access"]
+        self.assertEqual(messages, ["public", "public or protected", "public, protected or private"])
 
     def test_junit_entry_points(self):
         source = """public class OrdersTest {

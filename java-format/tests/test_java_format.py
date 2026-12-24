@@ -247,7 +247,7 @@ class JavaFormatTest(unittest.TestCase):
             base = git(repo, "rev-parse", "HEAD").strip()
             command = [sys.executable, str(CHECKER), "--repo", str(repo)]
             source.write_text(after, encoding="utf-8")
-            worktree = subprocess.run(command, capture_output=True, text=True)
+            worktree = subprocess.run([*command, "--diff"], capture_output=True, text=True)
             commit_changes(repo, "Remove the block separators")
             unspaced_commit = git(repo, "rev-parse", "HEAD").strip()
             pr_command = [*command, "--base", base]
@@ -331,7 +331,7 @@ class JavaFormatTest(unittest.TestCase):
             git(repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Style Test", "-c", "user.email=style@example.invalid",
                 "commit", "-q", "--no-gpg-sign", "-m", "Base")
 
-            command = [sys.executable, str(CHECKER), "--repo", str(repo)]
+            command = [sys.executable, str(CHECKER), "--repo", str(repo), "--diff"]
             path.write_text(bad, encoding="utf-8")
             result = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -524,7 +524,7 @@ public class Other {
                 f"{path}Writer.java:{message_only}: Pass the exception as the last argument, log.error(msg, e), so the stack trace is kept.",
             ]
 
-            lint = subprocess.run([sys.executable, str(CHECKER), "--repo", str(repo)], capture_output=True, text=True)
+            lint = subprocess.run([sys.executable, str(CHECKER), "--diff", "--repo", str(repo)], capture_output=True, text=True)
             self.assertEqual(lint.returncode, 1, lint.stdout + lint.stderr)
             team = lint.stdout.split("Team rules failed\n", 1)[1].split("Control braces", 1)[0].splitlines()
             self.assertEqual(sorted(team), expected)
@@ -590,7 +590,7 @@ public class Paths {
                 f"src/test/java/demo/ReaderTest.java:{user_dir}: {message}",
             ]
 
-            lint = subprocess.run([sys.executable, str(CHECKER), "--repo", str(repo)], capture_output=True, text=True)
+            lint = subprocess.run([sys.executable, str(CHECKER), "--diff", "--repo", str(repo)], capture_output=True, text=True)
             self.assertEqual(lint.returncode, 1, lint.stdout + lint.stderr)
             team = lint.stdout.split("Team rules failed\n", 1)[1].split("Control braces", 1)[0].splitlines()
             self.assertEqual(sorted(team), expected)
@@ -643,7 +643,7 @@ public class Paths {
                 f"{path}:{bare}: Write this SQL comparison inside <![CDATA[ ... ]]>.",
             ]
 
-            result = subprocess.run([sys.executable, str(CHECKER), "--repo", str(repo)], capture_output=True, text=True)
+            result = subprocess.run([sys.executable, str(CHECKER), "--diff", "--repo", str(repo)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             section = result.stdout.split("MyBatis SQL comparisons failed\n", 1)[1].splitlines()[:2]
             self.assertEqual(section, expected)
@@ -734,7 +734,7 @@ public class RedisSocketReplicator {
                 f"{path}:{nested}: Do not start this class name 'ResolveTarget' with \"resolve\". Name the result, for example Target.",
             ]
 
-            lint = subprocess.run([sys.executable, str(CHECKER), "--repo", str(repo)], capture_output=True, text=True)
+            lint = subprocess.run([sys.executable, str(CHECKER), "--diff", "--repo", str(repo)], capture_output=True, text=True)
             self.assertEqual(lint.returncode, 1, lint.stdout + lint.stderr)
             team = lint.stdout.split("Team rules failed\n", 1)[1].split("Control braces", 1)[0].splitlines()
             self.assertEqual(sorted(team), sorted(expected))

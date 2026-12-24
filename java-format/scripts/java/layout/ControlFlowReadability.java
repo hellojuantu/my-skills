@@ -23,7 +23,7 @@ public class ControlFlowReadability extends TreeScanner<Void, Integer> {
 
         switch (tree.getKind()) {
             case CLASS, RECORD, ENUM, INTERFACE, ANNOTATION_TYPE, LAMBDA_EXPRESSION, METHOD -> depth = 0;
-            case IF, FOR_LOOP, ENHANCED_FOR_LOOP, WHILE_LOOP, DO_WHILE_LOOP, SWITCH, SWITCH_EXPRESSION -> {
+            case IF, TRY, FOR_LOOP, ENHANCED_FOR_LOOP, WHILE_LOOP, DO_WHILE_LOOP, SWITCH, SWITCH_EXPRESSION -> {
                 if (++depth == 3) {
                     ctx.reportStart("deep-nesting", tree, "Consider a guard clause or a separate operation before nesting a third control structure.");
                 }

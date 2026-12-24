@@ -62,6 +62,28 @@ class ChangeScopeTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("error:", result.stderr)
 
+    def test_default_checks_whole_changed_files_only(self):
+        name = "src/main/java/Old.java"
+        old = "public class Old {\n    private void run(int unused) {}\n}\n"
+        write_and_commit(self.repo, name, old)
+        write_and_commit(self.repo, "Other.java", "public class Other {}  \n")
+        self.write(name, old.replace("class Old", "class Old extends Object"))
+        output = self.check(1)
+        self.assertIn("unused parameter 'unused'", output)
+        self.assertNotIn("Other.java", output)
+        self.assertNotIn("unused parameter", self.check(0, "--diff"))
+        self.assertIn("trailing whitespace", self.check(1, "--file", "Other.java"))
+
+    def test_worktree_scope_for_xml_and_sql(self):
+        xml = '<mapper namespace="demo"><select id="find">SELECT * FROM demo</select></mapper>\n'
+        sql = "SELECT * FROM demo;\n"
+        for name, text in [("Demo.xml", xml), ("demo.sql", sql)]:
+            write_and_commit(self.repo, name, text)
+            self.write(name, text + "\n")
+        self.assertEqual(self.check(0, "--mysql").count("[select-star]"), 2)
+        self.assertNotIn("[select-star]", self.check(0, "--diff", "--mysql"))
+        self.assertEqual(self.check(0, "--mysql", "--file", "demo.sql").count("[select-star]"), 1)
+
     def test_all_includes_unchanged_sources_and_respects_file_scope(self):
         java = "src/main/java/Old.java"
         write_and_commit(self.repo, java, "public class Old { private void run(int unused) {} }  \n")
@@ -217,6 +239,53 @@ fi
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             self.assertIn("uppercase L", result.stdout)
 
+    def test_idea_preserves_distinct_diagnostics_on_one_dependency(self):
+        name = "sdk/build.gradle"
+        self.write(name, "api 'group:artifact:1'\n")
+        problem = """<problem><file>sdk/build.gradle</file><line>1</line>
+<problem_class id="VulnerableLibrariesLocal" severity="ERROR"/>
+<highlighted_element>group:artifact:1</highlighted_element>
+<offset>4</offset><length>18</length><description>%s</description></problem>"""
+        report = self.write("report.xml", "<problems>" + "".join(
+            problem % text for text in ("Direct dependency", "Transitive dependency", "Direct dependency")
+        ) + "</problems>")
+        output = self.check(1, "--idea-report", report, "--file", name)
+        self.assertEqual(output.count("[VulnerableLibrariesLocal]"), 2)
+        self.assertIn("Direct dependency", output)
+        self.assertIn("Transitive dependency", output)
+
+    def test_idea_keeps_sql_dialect_and_dependency_fingerprints(self):
+        self.write("schema.sql", "SELECT a FROM sample;\n")
+        self.write("build.gradle.kts", "dependencies {}\n")
+        report = self.write("report.xml", """<problems>
+<problem><file>schema.sql</file><line>1</line><language>DB2</language>
+<problem_class id="SqlResolveInspection" severity="ERROR"/><description>Unresolved table</description></problem>
+<problem><file>build.gradle.kts</file><line>1</line><fingerprint sourcePackage="one"/>
+<problem_class id="VulnerableLibrariesLocal" severity="ERROR"/></problem>
+<problem><file>build.gradle.kts</file><line>1</line><fingerprint sourcePackage="two"/>
+<problem_class id="VulnerableLibrariesLocal" severity="ERROR"/></problem>
+</problems>""")
+        output = self.check(1, "--mysql", "--idea-report", report)
+        self.assertIn("IDEA language: DB2", output)
+        self.assertEqual(output.count("[VulnerableLibrariesLocal]"), 2)
+        self.assertNotIn("DB2", self.check(1, "--idea-report", report))
+
+    def test_idea_report_without_java_respects_scope_and_offsets(self):
+        write_and_commit(self.repo, "a.xml", "<root/>\n")
+        self.write("a.xml", "<root/>\n<!-- changed -->\n")
+        self.write("b.sql", "SELECT 1;\n")
+        problem = """<problem><file>%s</file><line>1</line>
+<problem_class id="Demo" severity="ERROR"/><highlighted_element>x</highlighted_element>
+<offset>%s</offset><description>Unknown symbol</description></problem>"""
+        report = self.write("report.xml", "<problems>" + "".join(
+            problem % item for item in [("a.xml", 1), ("a.xml", 3), ("b.sql", 1)]
+        ) + "</problems>")
+        args = ("--idea-report", report, "--file", "a.xml")
+        self.assertEqual(self.check(1, *args).count("[Demo]"), 2)
+        self.assertNotIn("[Demo]", self.check(0, "--diff", *args))
+        self.assertEqual(self.check(1, "--mysql", "--idea-report", report).count("[Demo]"), 3)
+        self.check(2, "--idea-report", "missing.xml", "--file", "a.xml")
+
     def test_idea_global_and_local_final_inspections_override_the_hint_once(self):
         path = "src/main/java/Quote.java"
         self.write(path, """public class Quote {
@@ -267,7 +336,8 @@ fi
     /* JOIN ignored */ ORDER BY `join` -- JOIN y
   </select>
 </mapper>"""))
-        self.check(0)
+        self.assertIn("m.xml:2:", self.check(1))
+        self.check(0, "--diff")
 
     def test_idea_filters_by_changed_file_and_line(self):
         path = "src/main/java/Quote.java"
@@ -284,7 +354,8 @@ fi
         output = self.check(0, "--idea-report", report)
         self.assertIn("Quote.java:2:", output)
         self.assertIn("New field", output)
-        self.assertNotIn("Old field", output)
+        self.assertIn("Old field", output)
+        self.assertNotIn("Old field", self.check(0, "--diff", "--idea-report", report))
         self.assertNotIn("Other file", output)
         result.write_text("<problems>")
         self.check(2, "--idea-report", result)
@@ -423,6 +494,39 @@ public class DatabaseAdapter {
                          [("long-suffix", 3)])
         pay = source.replace("com.clougence.schema.adapter", "com.clougence.pay.license")
         self.assertIn(("java-sql", 6), self.findings(pay))
+
+    def test_flyway_naming_exceptions_are_local_to_the_migration(self):
+        source = """package com.clougence.pay.migration;
+import org.flywaydb.core.api.migration.BaseJavaMigration;
+class V1__init extends BaseJavaMigration {
+    private static final java.util.List<String> sqls = new java.util.ArrayList<>();
+    private static final int otherValue = 1;
+}
+class V2__helper {
+    private static final java.util.List<String> sqls = new java.util.ArrayList<>();
+}
+"""
+        rules = {"type-name", "constant-name"}
+        for imported in ("BaseJavaMigration", "*"):
+            with self.subTest(imported=imported):
+                code = source.replace("migration.BaseJavaMigration;", "migration." + imported + ";")
+                self.assertEqual([(r, n) for r, n in self.findings(code) if r in rules],
+                                 [("constant-name", 5), ("type-name", 7), ("constant-name", 8)])
+        wrong_type = source.replace("java.util.List<String> sqls = new java.util.ArrayList<>()", "int sqls = 0")
+        self.assertIn(("constant-name", 4), self.findings(wrong_type))
+
+    def test_flyway_owns_schema_ddl_only(self):
+        source = """package com.clougence.pay.migration;
+import org.flywaydb.core.api.migration.BaseJavaMigration;
+class V1__init extends BaseJavaMigration {
+    String ddl = "CREATE TABLE pay_test (id BIGINT)";
+    String query = "SELECT id FROM pay_test";
+}
+class Helper {
+    String ddl = "CREATE TABLE other (id BIGINT)";
+}
+"""
+        self.assertEqual([line for rule, line in self.findings(source) if rule == "java-sql"], [5, 8])
 
     def test_logger_suggestion_keeps_named_loggers(self):
         source = '''package com.clougence.pay.service;

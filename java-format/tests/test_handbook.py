@@ -236,6 +236,15 @@ SELECT COUNT(*) FROM orders; -- delete from orders
 SELECT 'SELECT *', 'COUNT(1)' FROM orders; /* CREATE PROCEDURE run */"""
         self.assertEqual(list(mysql_findings(safe)), [])
 
+    def test_pay_schema_contract(self):
+        source = """CREATE TABLE pay_contract_file (
+            contract_id bigint, sort_order int, gmt_create datetime, gmt_modified datetime,
+            PRIMARY KEY (contract_id, sort_order));"""
+        self.assertEqual(list(mysql_findings(source, pay=True)), [])
+        self.assertEqual(codes(mysql_findings(source)), {"table-fields"})
+        for missing in ("gmt_create", "gmt_modified", "PRIMARY KEY"):
+            self.assertEqual(codes(mysql_findings(source.replace(missing, "other"), pay=True)), {"table-fields"})
+
     def test_git_scopes(self):
         with TemporaryDirectory() as folder:
             repo = init_repo(Path(folder))

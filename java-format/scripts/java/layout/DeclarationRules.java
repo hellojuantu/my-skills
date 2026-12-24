@@ -7,7 +7,10 @@ import javax.lang.model.element.Modifier;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ExpressionStatementTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.ImportTree;
+import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
@@ -59,16 +62,18 @@ public class DeclarationRules extends TreePathScanner<Void, Void> {
         return super.visitImport(tree, unused);
     }
 
-    private void checkName(Tree declaration, String name, boolean type) {
+    private void checkName(Tree declaration, String name) {
         if (name.isEmpty() || name.equals("<init>") || name.equals("_")) {
             return;
         }
 
         if (name.matches("[_$].*|.*[_$]") || name.matches(".*\\p{IsHan}.*")) {
             ctx.reportStart("identifier-name", declaration, "Avoid leading or trailing _ or $ and Chinese characters in identifiers.");
-        } else if (type && !name.matches("[A-Z][a-zA-Z0-9]*")) {
-            ctx.reportStart("type-name", declaration, "Use UpperCamelCase for type names.");
-        } else if (!type && !name.matches("[a-z][a-zA-Z0-9]*")) {
+        } else if (declaration instanceof ClassTree type) {
+            if (!ctx.isFlywayMigration(type) && !name.matches("[A-Z][a-zA-Z0-9]*")) {
+                ctx.reportStart("type-name", declaration, "Use UpperCamelCase for type names.");
+            }
+        } else if (!name.matches("[a-z][a-zA-Z0-9]*")) {
             ctx.reportStart("member-name", declaration, "Use lowerCamelCase for methods, fields, parameters and locals.");
         }
     }
@@ -76,7 +81,7 @@ public class DeclarationRules extends TreePathScanner<Void, Void> {
     @Override
     public Void visitClass(ClassTree tree, Void unused) {
         String name = tree.getSimpleName().toString();
-        checkName(tree, name, true);
+        checkName(tree, name);
         checkOverloads(tree);
         if (LayoutContext.annotated(tree.getModifiers(), Set.of("FixMethodOrder", "TestMethodOrder"))) {
             ctx.reportStart("test-order", tree, "Check that each test passes independently of execution order.");
@@ -133,7 +138,7 @@ public class DeclarationRules extends TreePathScanner<Void, Void> {
         if (test) {
             ctx.reportStart("test-location", method, "Keep tests under the test source root.");
         } else if (!LayoutContext.annotated(method.getModifiers(), Set.of("Override"))) {
-            checkName(method, method.getName().toString(), false);
+            checkName(method, method.getName().toString());
         }
 
         Tree owner = getCurrentPath().getParentPath().getLeaf();
@@ -171,6 +176,14 @@ public class DeclarationRules extends TreePathScanner<Void, Void> {
             return;
         }
 
+        if (owner.getKind() == Tree.Kind.ENUM && method.getReturnType() == null) {
+            if (flags.contains(Modifier.PRIVATE)) {
+                ctx.reportSingle("enum-constructor-private", method.getModifiers(), "Omit redundant private on enum constructor '" + owner.getSimpleName() + "'.");
+            }
+
+            return;
+        }
+
         if (flags.contains(Modifier.PUBLIC) || flags.contains(Modifier.PRIVATE) || flags.contains(Modifier.PROTECTED)) {
             return;
         }
@@ -188,14 +201,18 @@ public class DeclarationRules extends TreePathScanner<Void, Void> {
     }
 
     private void checkConstructorAccess(ClassTree owner, MethodTree method) {
-        boolean enumeration = owner.getKind() == Tree.Kind.ENUM;
-        if (!enumeration && intentionalPackageAccess(method)) {
+        if (method.getBody() == null || intentionalPackageAccess(method)) {
             return;
         }
 
-        String access = enumeration ? "private" : "public, protected or private";
-        if (method.getBody() == null) {
-            return;
+        String access = "public, protected or private";
+        if (owner.getKind() == Tree.Kind.RECORD && isCanonicalConstructor(method)) {
+            Set<Modifier> flags = owner.getModifiers().getFlags();
+            if (!flags.contains(Modifier.PUBLIC) && !flags.contains(Modifier.PROTECTED)) {
+                return;
+            }
+
+            access = flags.contains(Modifier.PUBLIC) ? "public" : "public or protected";
         }
 
         long start = ctx.start(method);
@@ -209,6 +226,22 @@ public class DeclarationRules extends TreePathScanner<Void, Void> {
         java.util.regex.Matcher declaration = Pattern.compile(Pattern.quote(name) + "\\s*(?:\\(|$)").matcher(header);
         long position = declaration.find() ? start + declaration.start() : start;
         ctx.reportRange("constructor-access", position, position + 1, "Declare " + access + " on constructor '" + name + "'.");
+    }
+
+    private static boolean isCanonicalConstructor(MethodTree method) {
+        // Only non-canonical record constructors must delegate via this(...).
+        for (Tree statement : method.getBody().getStatements()) {
+            if (!(statement instanceof ExpressionStatementTree expression)
+                || !(expression.getExpression() instanceof MethodInvocationTree call)) {
+                continue;
+            }
+
+            if (call.getMethodSelect() instanceof IdentifierTree target && target.getName().contentEquals("this")) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static boolean intentionalPackageAccess(MethodTree method) {
@@ -234,7 +267,7 @@ public class DeclarationRules extends TreePathScanner<Void, Void> {
         if (parent instanceof ClassTree owner) {
             checkField(owner, variable, name);
         } else if (!name.equals("this")) {
-            checkName(variable, name, false);
+            checkName(variable, name);
         }
 
         return super.visitVariable(variable, unused);
@@ -245,14 +278,17 @@ public class DeclarationRules extends TreePathScanner<Void, Void> {
         boolean constant = flags.contains(Modifier.STATIC) && flags.contains(Modifier.FINAL);
         if (constant || owner.getKind() == Tree.Kind.INTERFACE) {
             boolean special = Set.of("serialVersionUID", "serialPersistentFields", "log", "logger").contains(name);
-            if (!CONSTANT.matcher(name).matches() && !special) {
+            boolean migrationSqlList = name.equals("sqls") && ctx.isFlywayMigration(owner)
+                && Set.of("List<String>", "java.util.List<String>").contains(field.getType().toString());
+
+            if (!CONSTANT.matcher(name).matches() && !special && !migrationSqlList) {
                 ctx.reportStart("constant-name", field, "Use uppercase words separated by underscores for constants.");
             }
 
             return;
         }
 
-        checkName(field, name, false);
+        checkName(field, name);
         boolean model = MODEL.matcher(owner.getSimpleName()).matches();
         if (flags.contains(Modifier.STATIC) || !model) {
             return;
