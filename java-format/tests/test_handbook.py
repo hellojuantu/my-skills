@@ -255,14 +255,14 @@ SELECT 'SELECT *', 'COUNT(1)' FROM orders; /* CREATE PROCEDURE run */"""
                 path = repo / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text + "\n")
-            self.assertNotIn("[select-star]", run_format(repo).stdout)
+            self.assertIn("[select-star]", run_format(repo).stdout)
             git(repo, "add", ".")
             (repo / "orders.sql").write_text("SELECT id FROM orders;\n")
-            self.assertNotIn("[select-star]", run_format(repo, "--mysql", "--file", "orders.sql").stdout)
+            self.assertNotIn("[select-star]", run_format(repo, "--file", "orders.sql").stdout)
             for options in (["--staged"], ["--base", "HEAD~1"]):
                 if "--base" in options:
                     git(repo, "commit", "-m", "add cases")
-                result = run_format(repo, "--mysql", *options)
+                result = run_format(repo, *options)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 for rule in ("member-name", "mapper-substitution", "select-star"):
                     self.assertIn(f"[{rule}]", result.stdout)

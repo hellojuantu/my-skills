@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lint Java and MyBatis XML. Default: whole changed files, including untracked files."""
+"""Lint Java, MyBatis XML and MySQL scripts. Default: whole changed files, including untracked files."""
 
 import argparse
 from dataclasses import dataclass
@@ -642,7 +642,7 @@ def check_changes(repo, args):
         base, tip = "HEAD", None
         revision, runner = ["HEAD"], ["--worktree"]
 
-    allowed = (".java", ".xml", ".sql") if args.mysql else (".java", ".xml")
+    allowed = (".java", ".xml", ".sql")
     explicit_idea = args.idea_report or args.idea_profile
     if explicit_idea:
         allowed += (".gradle", ".gradle.kts")
@@ -693,12 +693,11 @@ def check_changes(repo, args):
     for path in files:
         print(f"  {path}")
     failed = False
-    if args.mysql:
-        sql_paths = paths_for(".sql")
-        if sql_paths:
-            sql = scoped_changes(".sql", sql_paths)
-            # PaySourceConventionTest enforces gmt_create/gmt_modified for the Pay schema.
-            report_handbook(sql, lambda path, source: mysql_findings(source, pay=path == "docs/db/clougence_pay_current_schema.sql"))
+    sql_paths = paths_for(".sql")
+    if sql_paths:
+        sql = scoped_changes(".sql", sql_paths)
+        # PaySourceConventionTest enforces gmt_create/gmt_modified for the Pay schema.
+        report_handbook(sql, lambda path, source: mysql_findings(source, pay=path == "docs/db/clougence_pay_current_schema.sql"))
     if xml_paths:
         xml = scoped_changes(".xml", xml_paths)
         report_handbook(xml, xml_findings)
@@ -725,7 +724,7 @@ def check_changes(repo, args):
     elif args.idea_profile:
         print(f"Running IDEA inspections with {args.idea_profile}", flush=True)
         try:
-            inspections = inspect_project(repo, args.idea_profile, changes.additions, mysql=args.mysql)
+            inspections = inspect_project(repo, args.idea_profile, changes.additions)
         except (RuntimeError, ValueError, OSError) as error:
             print(f"IDEA review incomplete: {error}", file=sys.stderr)
             inspections = None
@@ -786,14 +785,13 @@ or preview produced, 1 failed checks, 2 incomplete review or invalid arguments."
         "are ignored. Exclusions also apply to explicit --file paths during lint.")
     lint.add_argument("--exclude", action="append", default=[], metavar="PATH",
                       help="Skip an additional repo-relative file or directory. Repeatable.")
-    lint.add_argument("--mysql", action="store_true", help="Check .sql files and use MySQL for live IDEA inspections. Source checks warn only.")
     lint.add_argument("--single-table", action="store_true", help="Reject JOINs and subqueries in all mappers (default: Pay only).")
     idea = parser.add_argument_group(
         "IDEA inspections (working tree only)",
         "Projects with .idea run idea-default.xml automatically for Java.\n"
         "Only Java code diagnostics are included. XML and SQL source checks run separately.\n"
-        "--mysql overrides an inherited dialect for this run only. A conflicting project\n"
-        "dialect returns 2. Existing reports keep their original dialect.\n"
+        "MySQL checks on .sql files produce warnings by default. Live IDEA inspections\n"
+        "use MySQL unless the project specifies a dialect. Existing reports are unchanged.\n"
         "Launcher order: IDEA_INSPECT, inspect.sh on PATH, then IntelliJ IDEA.app on macOS.\n"
         "In-scope IDEA errors fail lint. A missing or failed launcher returns 2 after\n"
         "source checks. Preview never runs IDEA.").add_mutually_exclusive_group()
@@ -813,7 +811,7 @@ or preview produced, 1 failed checks, 2 incomplete review or invalid arguments."
             parser.error("--format-preview requires one or more Java --file paths")
         if args.exclude:
             parser.error("--exclude applies to lint only")
-        if args.idea_report or args.idea_profile or args.single_table or args.mysql:
+        if args.idea_report or args.idea_profile or args.single_table:
             parser.error("--format-preview cannot run inspections or mapper checks")
     if args.head is not None and args.base is None:
         parser.error("--head requires --base")

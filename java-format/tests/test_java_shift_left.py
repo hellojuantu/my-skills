@@ -32,13 +32,14 @@ class ChangeScopeTests(unittest.TestCase):
 
     def test_help_explains_scope_and_exit_codes(self):
         output = self.check(0, "--help")
+        self.assertNotIn("--mysql", output)
         examples = output.split("Examples\n")[1].split("\n\n")[0].splitlines()
         self.assertEqual(len(examples), 3)
         for example in examples:
             self.assertEqual(shlex.split(example)[:2], ["python3", str(FORMAT_SCRIPT)])
         help_text = " ".join(output.split())
         for term in ("--all --file", "--format-preview --file", "--staged", "--base", "--head",
-                     "--exclude", ".java-format-ignore", "--mysql", "--single-table",
+                     "--exclude", ".java-format-ignore", "MySQL", "--single-table",
                      "--idea-profile", "--idea-report", "--no-idea", "IDEA_INSPECT",
                      "--repo", "CC_ECLIPSE_FORMATTER_JAR", "codeformat.xml", "../.idea/eclipseCodeFormatter.xml",
                      "failed launcher returns 2",
@@ -55,7 +56,7 @@ class ChangeScopeTests(unittest.TestCase):
         self.assertEqual(shlex.split(example)[:2], ["python3", str(script)])
 
     def test_preview_rejects_lint_filters_and_inspections(self):
-        for options in (["--exclude", "vendor"], ["--mysql"], ["--single-table"],
+        for options in (["--exclude", "vendor"], ["--single-table"],
                         ["--idea-profile", "profile.xml"], ["--idea-report", "report.xml"]):
             with self.subTest(options=options):
                 result = run_format(self.repo, "--format-preview", "--file", "Demo.java", *options)
@@ -80,9 +81,9 @@ class ChangeScopeTests(unittest.TestCase):
         for name, text in [("Demo.xml", xml), ("demo.sql", sql)]:
             write_and_commit(self.repo, name, text)
             self.write(name, text + "\n")
-        self.assertEqual(self.check(0, "--mysql").count("[select-star]"), 2)
-        self.assertNotIn("[select-star]", self.check(0, "--diff", "--mysql"))
-        self.assertEqual(self.check(0, "--mysql", "--file", "demo.sql").count("[select-star]"), 1)
+        self.assertEqual(self.check(0).count("[select-star]"), 2)
+        self.assertNotIn("[select-star]", self.check(0, "--diff"))
+        self.assertEqual(self.check(0, "--file", "demo.sql").count("[select-star]"), 1)
 
     def test_all_includes_unchanged_sources_and_respects_file_scope(self):
         java = "src/main/java/Old.java"
@@ -92,7 +93,7 @@ class ChangeScopeTests(unittest.TestCase):
         self.assertIn("Changed Java files (0)", self.check(0))
         report = self.write("report.xml", """<problems><problem><file>src/main/java/Old.java</file><line>1</line>
 <problem_class severity="ERROR" id="Demo">Existing error</problem_class></problem></problems>""")
-        output = self.check(1, "--all", "--mysql", "--idea-report", report)
+        output = self.check(1, "--all", "--idea-report", report)
         for expected in ("All Java files (1)", "trailing whitespace", "unused parameter 'unused'",
                          "[mapper-substitution]", "[select-star]", "[Demo]", "IDEA findings on all lines: 1"):
             self.assertIn(expected, output)
@@ -133,7 +134,7 @@ class ChangeScopeTests(unittest.TestCase):
         git(self.repo, "add", ".")
         for scope in ([], ["--all"], ["--staged"]):
             idea = [] if "--staged" in scope else ["--idea-report", report]
-            output = self.check(0, *scope, "--mysql", "--exclude", "other", *idea)
+            output = self.check(0, *scope, "--exclude", "other", *idea)
             self.assertIn("  copy/pstack/Old.java", output)
             for excluded in ("  pstack/Old.java", "[Demo]", "[mapper-substitution]", "[select-star]", "unused parameter"):
                 self.assertNotIn(excluded, output)
@@ -262,7 +263,7 @@ fi
         launcher.chmod(0o755)
         self.write(".idea/misc.xml", "<project/>")
         with patch.dict(os.environ, IDEA_INSPECT=str(launcher)):
-            for args in [("--mysql", "--idea-report", report), ()]:
+            for args in [("--idea-report", report), ()]:
                 output = self.check(0, *args)
                 self.assertIn("[DataFlowIssue]", output)
                 self.assertIn("IDEA findings on all lines: 1", output)
@@ -309,7 +310,7 @@ echo '<problems><problem><file>Demo.java</file><line>1</line><language>JAVA</lan
 <problem_class id="DataFlowIssue" severity="ERROR"/></problem></problems>' > "$3/sql.xml"
 """)
         launcher.chmod(0o755)
-        args = ("--mysql", "--file", "Demo.java")
+        args = ("--file", "Demo.java")
         with patch.dict(os.environ, IDEA_INSPECT=str(launcher), IDEA_VM_OPTIONS=str(options)):
             self.check(0, *args, "--no-idea")
             self.assertFalse((self.repo / "config-path").exists())
@@ -320,7 +321,7 @@ echo '<problems><problem><file>Demo.java</file><line>1</line><language>JAVA</lan
             dialect = self.write(".idea/sqldialects.xml", mapping)
             self.assertIn("[DataFlowIssue]", self.check(1, *args))
             dialect.write_text(mapping.replace("MySQL", "DB2"))
-            self.check(2, *args)
+            self.assertIn("[DataFlowIssue]", self.check(1, *args))
             self.assertEqual(dialect.read_text(), mapping.replace("MySQL", "DB2"))
             self.assertEqual(options.read_text(), "-Xmx1g\n")
 

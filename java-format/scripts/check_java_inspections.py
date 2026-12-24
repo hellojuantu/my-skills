@@ -17,11 +17,7 @@ def mysql_inspection_options(repo, work):
             project = ET.parse(mapping).find("./component[@name='SqlDialectMappings']/file[@url='PROJECT']")
         except ET.ParseError as error:
             raise ValueError(f"Invalid IDEA SQL dialect mapping in {mapping}: {error}") from error
-        if project is not None:
-            dialect = project.get("dialect")
-            if dialect != "MySQL":
-                raise ValueError(f"--mysql conflicts with project dialect {dialect!r} in {mapping}. "
-                                 "Select MySQL for the project or omit --mysql.")
+        if project is not None and project.get("dialect"):
             return ""
 
     # Override the inherited dialect only for the headless process.
@@ -34,7 +30,7 @@ def mysql_inspection_options(repo, work):
     return f"-Didea.config.path={config}\n-Didea.settings.sync.enabled=false\n"
 
 
-def inspect_project(repo, profile, additions, *, mysql=False):
+def inspect_project(repo, profile, additions):
     launcher = os.environ.get("IDEA_INSPECT") or shutil.which("inspect.sh") or "/Applications/IntelliJ IDEA.app/Contents/bin/inspect.sh"
     if not profile.is_file():
         raise ValueError(f"Inspection profile not found: {profile}")
@@ -45,7 +41,7 @@ def inspect_project(repo, profile, additions, *, mysql=False):
         # A reused headless VFS can report line numbers from the previous run.
         env = os.environ.copy()
         options = Path(env.get("IDEA_VM_OPTIONS") or Path(launcher).resolve().with_name("idea.vmoptions"))
-        extra = mysql_inspection_options(repo, work) if mysql else ""
+        extra = mysql_inspection_options(repo, work)
         if options.is_file() or extra:
             base = options.read_text(encoding="utf-8") if options.is_file() else ""
             vm = work / "inspect.vmoptions"
