@@ -1,4 +1,4 @@
-"""Read IntelliJ IDEA offline inspection reports for the selected source lines."""
+"""Read IntelliJ IDEA offline inspection reports for the selected Java lines."""
 
 import os
 from pathlib import Path
@@ -79,7 +79,7 @@ def inspection_findings(repo, report, additions):
             path = unquote(problem.findtext("file", "")).removeprefix("file://")
             path = path.replace("$PROJECT_DIR$", str(repo))
             target = (repo / path).resolve()
-            if not target.is_relative_to(repo):
+            if target.suffix != ".java" or not target.is_relative_to(repo):
                 continue
             relative = target.relative_to(repo).as_posix()
             line = int(problem.findtext("line", "0"))
@@ -91,15 +91,20 @@ def inspection_findings(repo, report, additions):
             rule = category.get("id", file.stem)
             location = f"{relative}:{line}:"
             detail = problem.findtext("description") or category.text or rule
+            language = problem.findtext("language")
+            if language and language.upper() != "JAVA":
+                continue
+            if rule.startswith(("SpellChecking", "Grazie", "SqlResolve", "SqlWithoutWhere")) or rule == "VulnerableLibrariesLocal":
+                continue
+            # IDEA reports this injected H2 column type as a Java annotator error.
+            if rule == "Annotator" and detail.startswith("<type> expected, got 'VARCHAR_IGNORECASE'") and "/src/test/java/" in "/" + relative:
+                continue
             message = " ".join(re.sub(r"</?[a-zA-Z][^>]*>", " ", detail).split())
             # IDEA can emit both the global and local inspection for one field.
             field = problem.findtext("highlighted_element")
             if rule == "CanBeFinal" and problem.find("entry_point[@TYPE='field']") is not None:
                 rule = "FieldMayBeFinal"
                 message = f"Field '{field}' may be final."
-            language = problem.findtext("language")
-            if language and (rule.startswith("Sql") or target.suffix == ".sql"):
-                message = f"{message} (IDEA language: {language})"
             if rule == "FieldMayBeFinal" and field:
                 # Also used to suppress the equivalent source hint in layout_findings.
                 identity = field

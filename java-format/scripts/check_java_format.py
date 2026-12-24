@@ -693,28 +693,21 @@ def check_changes(repo, args):
     for path in files:
         print(f"  {path}")
     failed = False
-    inspection_lines = dict(changes.additions) if changes else {}
-    if explicit_idea:
-        for suffix in (".gradle", ".gradle.kts"):
-            paths = paths_for(suffix)
-            if paths:
-                inspection_lines.update(scoped_changes(suffix, paths).additions)
     if args.mysql:
         sql_paths = paths_for(".sql")
         if sql_paths:
             sql = scoped_changes(".sql", sql_paths)
-            inspection_lines.update(sql.additions)
             # PaySourceConventionTest enforces gmt_create/gmt_modified for the Pay schema.
             report_handbook(sql, lambda path, source: mysql_findings(source, pay=path == "docs/db/clougence_pay_current_schema.sql"))
     if xml_paths:
         xml = scoped_changes(".xml", xml_paths)
-        if explicit_idea:
-            inspection_lines.update(xml.additions)
         report_handbook(xml, xml_findings)
         failed = report_mapper_comparisons(xml.sources, xml.additions)
         problems = list(mapper_problems(repo, base, tip, xml, args.single_table))
         failed |= report_findings("MyBatis mapper conventions", problems)
-    if not files and not inspection_lines and not explicit_idea:
+    if not files:
+        if explicit_idea:
+            print("IDEA inspections skipped: no Java files in scope.")
         return int(failed)
 
     inspections = {}
@@ -728,11 +721,11 @@ def check_changes(repo, args):
         else:
             print("IDEA inspections skipped: no .idea project.")
     if args.idea_report:
-        inspections = inspection_findings(repo, args.idea_report, inspection_lines)
+        inspections = inspection_findings(repo, args.idea_report, changes.additions)
     elif args.idea_profile:
         print(f"Running IDEA inspections with {args.idea_profile}", flush=True)
         try:
-            inspections = inspect_project(repo, args.idea_profile, inspection_lines, mysql=args.mysql)
+            inspections = inspect_project(repo, args.idea_profile, changes.additions, mysql=args.mysql)
         except (RuntimeError, ValueError, OSError) as error:
             print(f"IDEA review incomplete: {error}", file=sys.stderr)
             inspections = None
@@ -797,8 +790,8 @@ or preview produced, 1 failed checks, 2 incomplete review or invalid arguments."
     lint.add_argument("--single-table", action="store_true", help="Reject JOINs and subqueries in all mappers (default: Pay only).")
     idea = parser.add_argument_group(
         "IDEA inspections (working tree only)",
-        "Projects with .idea run idea-default.xml automatically for Java and --mysql SQL files.\n"
-        "Explicit --idea-profile or --idea-report also checks XML and Gradle.\n"
+        "Projects with .idea run idea-default.xml automatically for Java.\n"
+        "Only Java code diagnostics are included. XML and SQL source checks run separately.\n"
         "--mysql overrides an inherited dialect for this run only. A conflicting project\n"
         "dialect returns 2. Existing reports keep their original dialect.\n"
         "Launcher order: IDEA_INSPECT, inspect.sh on PATH, then IntelliJ IDEA.app on macOS.\n"

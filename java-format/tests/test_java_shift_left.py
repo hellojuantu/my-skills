@@ -239,23 +239,61 @@ fi
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             self.assertIn("uppercase L", result.stdout)
 
-    def test_idea_preserves_distinct_diagnostics_on_one_dependency(self):
-        name = "sdk/build.gradle"
-        self.write(name, "api 'group:artifact:1'\n")
-        problem = """<problem><file>sdk/build.gradle</file><line>1</line>
-<problem_class id="VulnerableLibrariesLocal" severity="ERROR"/>
-<highlighted_element>group:artifact:1</highlighted_element>
-<offset>4</offset><length>18</length><description>%s</description></problem>"""
+    def test_idea_defaults_to_java_code_for_report_and_launcher(self):
+        name = "src/test/java/Example.java"
+        self.write(name, "public class Example {}\n")
+        self.write("schema.sql", "SELECT 1;\n")
+        self.write("Mapper.xml", "<mapper/>\n")
+        self.write("build.gradle", "dependencies {}\n")
+        report = self.write("report.xml", """<problems>
+<problem><file>schema.sql</file><line>1</line><problem_class id="SqlResolveInspection" severity="ERROR"/></problem>
+<problem><file>Mapper.xml</file><line>1</line><problem_class id="XmlUnresolvedReference" severity="ERROR"/></problem>
+<problem><file>build.gradle</file><line>1</line><problem_class id="VulnerableLibrariesLocal" severity="ERROR"/></problem>
+<problem><file>src/test/java/Example.java</file><line>1</line><language>MySQL</language>
+<problem_class id="SqlResolveInspection" severity="ERROR"/></problem>
+<problem><file>src/test/java/Example.java</file><line>1</line><language>JAVA</language>
+<problem_class id="SpellCheckingInspection" severity="WARNING"/></problem>
+<problem><file>src/test/java/Example.java</file><line>1</line><language>JAVA</language>
+<problem_class id="Annotator" severity="ERROR"/>
+<description>&lt;type&gt; expected, got 'VARCHAR_IGNORECASE' #loc</description></problem>
+<problem><file>src/test/java/Example.java</file><line>1</line><language>JAVA</language>
+<problem_class id="DataFlowIssue" severity="WARNING"/></problem></problems>""")
+        launcher = self.write("inspect.sh", '#!/bin/sh\ncp report.xml "$3/issues.xml"\n')
+        launcher.chmod(0o755)
+        self.write(".idea/misc.xml", "<project/>")
+        with patch.dict(os.environ, IDEA_INSPECT=str(launcher)):
+            for args in [("--mysql", "--idea-report", report), ()]:
+                output = self.check(0, *args)
+                self.assertIn("[DataFlowIssue]", output)
+                self.assertIn("IDEA findings on all lines: 1", output)
+        report.write_text(report.read_text().replace("VARCHAR_IGNORECASE", "MissingJavaType"))
+        self.assertIn("[Annotator]", self.check(1, "--idea-report", report))
+
+    def test_idea_java_filter_preserves_xml_source_checks(self):
+        self.write("Test.java", "public class Test {}\n")
+        self.write("OrderMapper.xml", '<mapper namespace="orders"><select>SELECT id FROM t WHERE id &lt; 2</select></mapper>\n')
+        report = self.write("report.xml", """<problems><problem><file>OrderMapper.xml</file><line>1</line>
+<problem_class id="XmlUnresolvedReference" severity="ERROR"/></problem></problems>""")
+        for args in [(), ("--file", "OrderMapper.xml")]:
+            output = self.check(1, "--idea-report", report, *args)
+            self.assertIn("CDATA", output)
+            self.assertNotIn("[XmlUnresolvedReference]", output)
+
+    def test_idea_preserves_distinct_java_diagnostics_on_one_line(self):
+        self.write("Demo.java", "public class Demo {}\n")
+        problem = """<problem><file>Demo.java</file><line>1</line>
+<problem_class id="DataFlowIssue" severity="ERROR"/>
+<highlighted_element>value</highlighted_element>
+<offset>%d</offset><length>5</length><description>%s</description></problem>"""
         report = self.write("report.xml", "<problems>" + "".join(
-            problem % text for text in ("Direct dependency", "Transitive dependency", "Direct dependency")
+            problem % item for item in [(4, "First"), (4, "Second"), (4, "First"), (12, "First")]
         ) + "</problems>")
-        output = self.check(1, "--idea-report", report, "--file", name)
-        self.assertEqual(output.count("[VulnerableLibrariesLocal]"), 2)
-        self.assertIn("Direct dependency", output)
-        self.assertIn("Transitive dependency", output)
+        output = self.check(1, "--idea-report", report)
+        self.assertEqual(output.count("[DataFlowIssue]"), 3)
+        self.assertIn("Second", output)
 
     def test_mysql_idea_uses_isolated_default_and_respects_project_mappings(self):
-        self.write("schema.sql", "SELECT 1;\n")
+        self.write("Demo.java", "public class Demo {}\n")
         self.write(".idea/misc.xml", "<project/>")
         options = self.write("idea.vmoptions", "-Xmx1g\n")
         launcher = self.write("inspect.sh", """#!/bin/sh
@@ -267,56 +305,24 @@ else
     grep -q 'DBE.Default.Dialect.*MySQL' "$config/options/other.xml"
     echo "$config" > config-path
 fi
-echo '<problems><problem><file>schema.sql</file><line>1</line><language>MySQL</language>
-<problem_class id="SqlResolveInspection" severity="ERROR"/></problem></problems>' > "$3/sql.xml"
+echo '<problems><problem><file>Demo.java</file><line>1</line><language>JAVA</language>
+<problem_class id="DataFlowIssue" severity="ERROR"/></problem></problems>' > "$3/sql.xml"
 """)
         launcher.chmod(0o755)
-        args = ("--mysql", "--file", "schema.sql")
+        args = ("--mysql", "--file", "Demo.java")
         with patch.dict(os.environ, IDEA_INSPECT=str(launcher), IDEA_VM_OPTIONS=str(options)):
             self.check(0, *args, "--no-idea")
             self.assertFalse((self.repo / "config-path").exists())
-            self.assertIn("IDEA language: MySQL", self.check(1, *args))
+            self.assertIn("[DataFlowIssue]", self.check(1, *args))
             self.assertFalse(Path((self.repo / "config-path").read_text().strip()).exists())
             self.assertFalse((self.repo / ".idea/sqldialects.xml").exists())
             mapping = '<project><component name="SqlDialectMappings"><file url="PROJECT" dialect="MySQL"/></component></project>'
             dialect = self.write(".idea/sqldialects.xml", mapping)
-            self.assertIn("IDEA language: MySQL", self.check(1, *args))
+            self.assertIn("[DataFlowIssue]", self.check(1, *args))
             dialect.write_text(mapping.replace("MySQL", "DB2"))
             self.check(2, *args)
             self.assertEqual(dialect.read_text(), mapping.replace("MySQL", "DB2"))
             self.assertEqual(options.read_text(), "-Xmx1g\n")
-
-    def test_idea_keeps_sql_dialect_and_dependency_fingerprints(self):
-        self.write("schema.sql", "SELECT a FROM sample;\n")
-        self.write("build.gradle.kts", "dependencies {}\n")
-        report = self.write("report.xml", """<problems>
-<problem><file>schema.sql</file><line>1</line><language>DB2</language>
-<problem_class id="SqlResolveInspection" severity="ERROR"/><description>Unresolved table</description></problem>
-<problem><file>build.gradle.kts</file><line>1</line><fingerprint sourcePackage="one"/>
-<problem_class id="VulnerableLibrariesLocal" severity="ERROR"/></problem>
-<problem><file>build.gradle.kts</file><line>1</line><fingerprint sourcePackage="two"/>
-<problem_class id="VulnerableLibrariesLocal" severity="ERROR"/></problem>
-</problems>""")
-        output = self.check(1, "--mysql", "--idea-report", report)
-        self.assertIn("IDEA language: DB2", output)
-        self.assertEqual(output.count("[VulnerableLibrariesLocal]"), 2)
-        self.assertNotIn("DB2", self.check(1, "--idea-report", report))
-
-    def test_idea_report_without_java_respects_scope_and_offsets(self):
-        write_and_commit(self.repo, "a.xml", "<root/>\n")
-        self.write("a.xml", "<root/>\n<!-- changed -->\n")
-        self.write("b.sql", "SELECT 1;\n")
-        problem = """<problem><file>%s</file><line>1</line>
-<problem_class id="Demo" severity="ERROR"/><highlighted_element>x</highlighted_element>
-<offset>%s</offset><description>Unknown symbol</description></problem>"""
-        report = self.write("report.xml", "<problems>" + "".join(
-            problem % item for item in [("a.xml", 1), ("a.xml", 3), ("b.sql", 1)]
-        ) + "</problems>")
-        args = ("--idea-report", report, "--file", "a.xml")
-        self.assertEqual(self.check(1, *args).count("[Demo]"), 2)
-        self.assertNotIn("[Demo]", self.check(0, "--diff", *args))
-        self.assertEqual(self.check(1, "--mysql", "--idea-report", report).count("[Demo]"), 3)
-        self.check(2, "--idea-report", "missing.xml", "--file", "a.xml")
 
     def test_idea_global_and_local_final_inspections_override_the_hint_once(self):
         path = "src/main/java/Quote.java"
