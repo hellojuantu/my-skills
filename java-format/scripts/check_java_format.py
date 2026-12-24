@@ -703,8 +703,7 @@ def check_changes(repo, args):
         sql_paths = paths_for(".sql")
         if sql_paths:
             sql = scoped_changes(".sql", sql_paths)
-            if explicit_idea:
-                inspection_lines.update(sql.additions)
+            inspection_lines.update(sql.additions)
             # PaySourceConventionTest enforces gmt_create/gmt_modified for the Pay schema.
             report_handbook(sql, lambda path, source: mysql_findings(source, pay=path == "docs/db/clougence_pay_current_schema.sql"))
     if xml_paths:
@@ -715,7 +714,7 @@ def check_changes(repo, args):
         failed = report_mapper_comparisons(xml.sources, xml.additions)
         problems = list(mapper_problems(repo, base, tip, xml, args.single_table))
         failed |= report_findings("MyBatis mapper conventions", problems)
-    if not files and not explicit_idea:
+    if not files and not inspection_lines and not explicit_idea:
         return int(failed)
 
     inspections = {}
@@ -733,7 +732,7 @@ def check_changes(repo, args):
     elif args.idea_profile:
         print(f"Running IDEA inspections with {args.idea_profile}", flush=True)
         try:
-            inspections = inspect_project(repo, args.idea_profile, inspection_lines)
+            inspections = inspect_project(repo, args.idea_profile, inspection_lines, mysql=args.mysql)
         except (RuntimeError, ValueError, OSError) as error:
             print(f"IDEA review incomplete: {error}", file=sys.stderr)
             inspections = None
@@ -794,12 +793,14 @@ or preview produced, 1 failed checks, 2 incomplete review or invalid arguments."
         "are ignored. Exclusions also apply to explicit --file paths during lint.")
     lint.add_argument("--exclude", action="append", default=[], metavar="PATH",
                       help="Skip an additional repo-relative file or directory. Repeatable.")
-    lint.add_argument("--mysql", action="store_true", help="Include .sql files. MySQL source checks warn only. This keeps the IDEA SQL dialect unchanged.")
+    lint.add_argument("--mysql", action="store_true", help="Check .sql files and use MySQL for live IDEA inspections. Source checks warn only.")
     lint.add_argument("--single-table", action="store_true", help="Reject JOINs and subqueries in all mappers (default: Pay only).")
     idea = parser.add_argument_group(
         "IDEA inspections (working tree only)",
-        "Projects with .idea run idea-default.xml automatically for Java.\n"
-        "Explicit --idea-profile or --idea-report also checks XML, Gradle and SQL (--mysql).\n"
+        "Projects with .idea run idea-default.xml automatically for Java and --mysql SQL files.\n"
+        "Explicit --idea-profile or --idea-report also checks XML and Gradle.\n"
+        "--mysql overrides an inherited dialect for this run only. A conflicting project\n"
+        "dialect returns 2. Existing reports keep their original dialect.\n"
         "Launcher order: IDEA_INSPECT, inspect.sh on PATH, then IntelliJ IDEA.app on macOS.\n"
         "In-scope IDEA errors fail lint. A missing or failed launcher returns 2 after\n"
         "source checks. Preview never runs IDEA.").add_mutually_exclusive_group()

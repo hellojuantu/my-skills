@@ -10,7 +10,31 @@ from urllib.parse import unquote
 import xml.etree.ElementTree as ET
 
 
-def inspect_project(repo, profile, additions):
+def mysql_inspection_options(repo, work):
+    mapping = repo / ".idea/sqldialects.xml"
+    if mapping.is_file():
+        try:
+            project = ET.parse(mapping).find("./component[@name='SqlDialectMappings']/file[@url='PROJECT']")
+        except ET.ParseError as error:
+            raise ValueError(f"Invalid IDEA SQL dialect mapping in {mapping}: {error}") from error
+        if project is not None:
+            dialect = project.get("dialect")
+            if dialect != "MySQL":
+                raise ValueError(f"--mysql conflicts with project dialect {dialect!r} in {mapping}. "
+                                 "Select MySQL for the project or omit --mysql.")
+            return ""
+
+    # Override the inherited dialect only for the headless process.
+    config = work / "config"
+    (config / "options").mkdir(parents=True)
+    (config / "options/other.xml").write_text(
+        '<application><component name="PropertyService"><![CDATA['
+        '{"keyToString":{"DBE.Default.Dialect":"MySQL"}}'
+        ']]></component></application>', encoding="utf-8")
+    return f"-Didea.config.path={config}\n-Didea.settings.sync.enabled=false\n"
+
+
+def inspect_project(repo, profile, additions, *, mysql=False):
     launcher = os.environ.get("IDEA_INSPECT") or shutil.which("inspect.sh") or "/Applications/IntelliJ IDEA.app/Contents/bin/inspect.sh"
     if not profile.is_file():
         raise ValueError(f"Inspection profile not found: {profile}")
@@ -21,9 +45,11 @@ def inspect_project(repo, profile, additions):
         # A reused headless VFS can report line numbers from the previous run.
         env = os.environ.copy()
         options = Path(env.get("IDEA_VM_OPTIONS") or Path(launcher).resolve().with_name("idea.vmoptions"))
-        if options.is_file():
+        extra = mysql_inspection_options(repo, work) if mysql else ""
+        if options.is_file() or extra:
+            base = options.read_text(encoding="utf-8") if options.is_file() else ""
             vm = work / "inspect.vmoptions"
-            vm.write_text(options.read_text(encoding="utf-8") + f"\n-Didea.system.path={work / 'system'}\n", encoding="utf-8")
+            vm.write_text(base + f"\n-Didea.system.path={work / 'system'}\n" + extra, encoding="utf-8")
             env["IDEA_VM_OPTIONS"] = str(vm)
         result = subprocess.run([launcher, str(repo), str(profile.resolve()), str(report), "-v0"],
                                 cwd=repo, env=env, capture_output=True, text=True)

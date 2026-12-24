@@ -254,6 +254,38 @@ fi
         self.assertIn("Direct dependency", output)
         self.assertIn("Transitive dependency", output)
 
+    def test_mysql_idea_uses_isolated_default_and_respects_project_mappings(self):
+        self.write("schema.sql", "SELECT 1;\n")
+        self.write(".idea/misc.xml", "<project/>")
+        options = self.write("idea.vmoptions", "-Xmx1g\n")
+        launcher = self.write("inspect.sh", """#!/bin/sh
+set -eu
+config=$(sed -n 's/^-Didea.config.path=//p' "$IDEA_VM_OPTIONS")
+if [ -f .idea/sqldialects.xml ]; then
+    test -z "$config"
+else
+    grep -q 'DBE.Default.Dialect.*MySQL' "$config/options/other.xml"
+    echo "$config" > config-path
+fi
+echo '<problems><problem><file>schema.sql</file><line>1</line><language>MySQL</language>
+<problem_class id="SqlResolveInspection" severity="ERROR"/></problem></problems>' > "$3/sql.xml"
+""")
+        launcher.chmod(0o755)
+        args = ("--mysql", "--file", "schema.sql")
+        with patch.dict(os.environ, IDEA_INSPECT=str(launcher), IDEA_VM_OPTIONS=str(options)):
+            self.check(0, *args, "--no-idea")
+            self.assertFalse((self.repo / "config-path").exists())
+            self.assertIn("IDEA language: MySQL", self.check(1, *args))
+            self.assertFalse(Path((self.repo / "config-path").read_text().strip()).exists())
+            self.assertFalse((self.repo / ".idea/sqldialects.xml").exists())
+            mapping = '<project><component name="SqlDialectMappings"><file url="PROJECT" dialect="MySQL"/></component></project>'
+            dialect = self.write(".idea/sqldialects.xml", mapping)
+            self.assertIn("IDEA language: MySQL", self.check(1, *args))
+            dialect.write_text(mapping.replace("MySQL", "DB2"))
+            self.check(2, *args)
+            self.assertEqual(dialect.read_text(), mapping.replace("MySQL", "DB2"))
+            self.assertEqual(options.read_text(), "-Xmx1g\n")
+
     def test_idea_keeps_sql_dialect_and_dependency_fingerprints(self):
         self.write("schema.sql", "SELECT a FROM sample;\n")
         self.write("build.gradle.kts", "dependencies {}\n")
